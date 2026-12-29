@@ -1,0 +1,1348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Snowballs Till Midnight</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b0e2a}
+  canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;image-rendering:pixelated;user-select:none;-webkit-user-select:none}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Snowballs Till Midnight, a New Year pixel art game">This game needs a browser with canvas support.</canvas>
+<script>
+'use strict';
+const screenCv = document.getElementById('c');
+const screenCtx = screenCv.getContext('2d');
+const lo = document.createElement('canvas');
+const ctx = lo.getContext('2d');
+
+const W = 384, H = 216, GROUND = 183, GRAV = 450;
+const HOUR = 24, HOURS = 5, DURATION = HOUR * HOURS;
+const MAX_AMMO = 6, RELOAD = 0.42, PRESENTS = 8;
+const TREE_X = 192;
+const CANNON = { x: 192, y: 201 };
+const TAU = Math.PI * 2;
+const YEAR = (d => d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear())(new Date());
+
+const R = Math.round;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.random() * a.length | 0];
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage is blocked */ } }
+};
+let best = Number(store.get('snowball-best')) || 0;
+let lang = store.get('snowball-lang') === 'ru' ? 'ru' : 'en';
+
+/* ---------- text in two languages ---------- */
+const STR = {
+  en: {
+    title: 'Snowballs Till Midnight',
+    tag: 'Frost imps are stealing the gifts!',
+    tag2: 'Guard the tree until midnight.',
+    help: ['Click or tap: throw a snowball (or Space)', 'Snowballs fly in an arc: aim ahead!', 'Hit a thief and the gift comes back', 'Golden balloons give bonuses', 'The snowman is a friend: do not hit!'],
+    keys: 'P pause   M sound   L language   R restart',
+    play: 'PLAY', resume: 'RESUME', restart: 'RESTART', again: 'PLAY AGAIN', paused: 'PAUSED',
+    best: 'Best', score: 'Score', accuracy: 'Accuracy', saved: 'Gifts saved', record: 'NEW RECORD!',
+    winTitle: 'Happy New Year ' + YEAR + '!', winAll: 'Every gift is safe. A perfect night!', winSome: 'You made it to midnight!',
+    loseTitle: 'The gifts are gone', loseText: 'The imps won at ',
+    banners: ['19:00  Guard the gifts!', '20:00  Speedy imps wake up', '21:00  Balloon raiders', '22:00  Snow brutes ahead', '23:00  THE BLIZZARD!'],
+    frozen: 'Cannon frozen!', friendHit: 'That is a friend! -300', giftLost: '-1 gift', triple: 'Triple shot!', bombs: 'Snow bombs x4!', freeze: 'Deep freeze!', giftBack: 'A gift came back!',
+    bossDown: 'The blizzard melted! +3000', streak: 'Streak ', hudTriple: 'Triple ', hudBombs: 'Bombs x', hudFreeze: 'Freeze ', boss: 'BLIZZARD', friend: 'friend', ouch: 'ouch!',
+    rotate: 'Turn your phone sideways',
+    sec: ' sec', countdown: (d, h, m, s) => 'Real ' + YEAR + ' in ' + d + 'd ' + h + 'h ' + m + 'm ' + s + 's', now: 'Happy New Year!'
+  },
+  ru: {
+    title: 'Снежки до полуночи',
+    tag: 'Ледышки тащат подарки из-под ёлки!',
+    tag2: 'Защищай ёлку до самой полуночи.',
+    help: ['Клик или тап: бросить снежок (или пробел)', 'Снежок летит дугой: бей с упреждением!', 'Сбей вора, и подарок вернётся', 'Золотые шары дают бонусы', 'Снеговик - друг, не кидай в него!'],
+    keys: 'P пауза   M звук   L язык   R заново',
+    play: 'ИГРАТЬ', resume: 'ДАЛЬШЕ', restart: 'ЗАНОВО', again: 'ЕЩЁ РАЗ', paused: 'ПАУЗА',
+    best: 'Рекорд', score: 'Очки', accuracy: 'Меткость', saved: 'Спасено подарков', record: 'НОВЫЙ РЕКОРД!',
+    winTitle: 'С Новым ' + YEAR + ' годом!', winAll: 'Все подарки целы. Идеальная ночь!', winSome: 'Ты дотянул до полуночи!',
+    loseTitle: 'Подарки унесли', loseText: 'Ледышки победили в ',
+    banners: ['19:00  Защити подарки!', '20:00  Проснулись шустрики', '21:00  Летуны на шариках', '22:00  Идут сугробищи', '23:00  САМ БУРАН!'],
+    frozen: 'Пушка замёрзла!', friendHit: 'Это же друг! -300', giftLost: '-1 подарок', triple: 'Тройной бросок!', bombs: 'Снежные бомбы x4!', freeze: 'Мороз!', giftBack: 'Подарок вернулся!',
+    bossDown: 'Буран растаял! +3000', streak: 'Серия ', hudTriple: 'Тройной ', hudBombs: 'Бомбы x', hudFreeze: 'Мороз ', boss: 'БУРАН', friend: 'друг', ouch: 'ой!',
+    rotate: 'Поверни телефон горизонтально',
+    sec: ' сек', countdown: (d, h, m, s) => 'До ' + YEAR + ' года: ' + d + 'д ' + h + 'ч ' + m + 'м ' + s + 'с', now: 'С Новым годом!'
+  }
+};
+const tr = key => STR[lang][key];
+
+/* ---------- 8-bit sound ---------- */
+let AC = null, master = null, noiseBuf = null, musicTimer = null, musicNext = 0, musicStep = 0;
+let muted = store.get('snowball-muted') === '1';
+function initAudio() {
+  try {
+    if (!AC) {
+      AC = new (window.AudioContext || window.webkitAudioContext)();
+      master = AC.createGain();
+      master.gain.value = muted ? 0 : 0.6;
+      master.connect(AC.destination);
+      noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (AC.state === 'suspended') AC.resume();
+  } catch (e) { AC = null; }
+}
+function tone(f, dur, type, vol, to, delay) {
+  if (!AC || muted) return;
+  const t0 = AC.currentTime + (delay || 0);
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type || 'square';
+  o.frequency.setValueAtTime(f, t0);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + dur);
+  g.gain.setValueAtTime(vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  o.connect(g).connect(master);
+  o.start(t0); o.stop(t0 + dur + 0.02);
+}
+function noise(dur, vol, freq, delay) {
+  if (!AC || muted) return;
+  const t0 = AC.currentTime + (delay || 0);
+  const src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  src.buffer = noiseBuf;
+  f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.8;
+  g.gain.setValueAtTime(vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  src.connect(f).connect(g).connect(master);
+  src.start(t0, Math.random() * 0.4); src.stop(t0 + dur + 0.02);
+}
+const SFX = {
+  throw() { noise(0.14, 0.2, 1500); },
+  empty() { tone(150, 0.08, 'square', 0.04); },
+  hit() { noise(0.1, 0.4, 900); tone(440, 0.1, 'square', 0.07, 880); },
+  boom() { noise(0.5, 0.8, 220); tone(150, 0.45, 'square', 0.14, 45); },
+  steal() { tone(330, 0.14, 'square', 0.06, 165); },
+  lost() { tone(440, 0.2, 'square', 0.08, 220); tone(330, 0.3, 'square', 0.07, 150, 0.18); },
+  oops() { tone(300, 0.3, 'square', 0.08, 120); },
+  bonus() { [660, 880, 1175, 1320].forEach((f, i) => tone(f, 0.12, 'square', 0.07, 0, i * 0.07)); },
+  chime() { [784, 988, 1175].forEach((f, i) => tone(f, 0.5, 'triangle', 0.14, 0, i * 0.12)); },
+  tick() { tone(1000, 0.07, 'square', 0.06); },
+  icicle() { tone(1500, 0.3, 'square', 0.04, 500); },
+  frost() { noise(0.4, 0.3, 4000); tone(900, 0.4, 'triangle', 0.12, 1800); },
+  roar() { tone(110, 0.9, 'sawtooth', 0.16, 55); noise(0.9, 0.4, 160); },
+  win() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.22, 'square', 0.09, 0, i * 0.13)); },
+  lose() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.35, 'square', 0.08, 0, i * 0.2)); },
+  firework() { noise(0.35, 0.3, 500); noise(0.6, 0.1, 3500, 0.08); }
+};
+const MELODY = [76,0,79,76,84,0,79,0,81,0,79,76,74,0,0,0,76,0,79,76,84,0,86,84,81,79,76,74,72,0,0,0];
+const BASS = [48,45,41,43,48,45,41,48];
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+function musicStart() {
+  if (!AC || musicTimer) return;
+  musicNext = AC.currentTime + 0.05;
+  musicTimer = setInterval(() => {
+    if (musicNext < AC.currentTime) musicNext = AC.currentTime + 0.05;
+    while (musicNext < AC.currentTime + 0.25) {
+      const i = musicStep % MELODY.length, d = musicNext - AC.currentTime;
+      if (MELODY[i]) tone(midi(MELODY[i]), 0.2, 'square', 0.028, 0, d);
+      if (i % 4 === 0) tone(midi(BASS[i / 4]), 0.55, 'triangle', 0.09, 0, d);
+      if (i % 2 === 1) noise(0.04, 0.03, 8000, d);
+      musicNext += 0.2; musicStep++;
+    }
+  }, 60);
+}
+function musicStop() { clearInterval(musicTimer); musicTimer = null; }
+
+/* ---------- pixel primitives (no anti-aliasing) ---------- */
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function rect(g, x, y, w, h, color) { g.fillStyle = color; g.fillRect(R(x), R(y), R(w), R(h)); }
+function disc(g, cx, cy, r, color) {
+  g.fillStyle = color; cx = R(cx); cy = R(cy);
+  const r2 = (r + 0.4) * (r + 0.4), ir = Math.floor(r + 0.4);
+  for (let y = -ir; y <= ir; y++) { const half = Math.floor(Math.sqrt(r2 - y * y)); g.fillRect(cx - half, cy + y, half * 2 + 1, 1); }
+}
+function oval(g, cx, cy, rx, ry, color) {
+  g.fillStyle = color; cx = R(cx); cy = R(cy);
+  for (let y = -ry; y <= ry; y++) { const half = R(rx * Math.sqrt(Math.max(0, 1 - y * y / ((ry + 0.5) * (ry + 0.5))))); g.fillRect(cx - half, cy + y, half * 2 + 1, 1); }
+}
+function tri(g, ax, ay, bx, by, cx, cy, color) {
+  const pts = [[ax, ay], [bx, by], [cx, cy]];
+  g.fillStyle = color;
+  for (let y = Math.ceil(Math.min(ay, by, cy)); y <= Math.floor(Math.max(ay, by, cy)); y++) {
+    const xs = [];
+    for (let i = 0; i < 3; i++) {
+      const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % 3];
+      if (y1 === y2 || y < Math.min(y1, y2) || y > Math.max(y1, y2)) continue;
+      xs.push(x1 + (y - y1) * (x2 - x1) / (y2 - y1));
+    }
+    if (xs.length) { const a = R(Math.min(...xs)), b = R(Math.max(...xs)); g.fillRect(a, y, b - a + 1, 1); }
+  }
+}
+function line(g, x0, y0, x1, y1, color) {
+  x0 = R(x0); y0 = R(y0); x1 = R(x1); y1 = R(y1);
+  g.fillStyle = color;
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx + dy;
+  for (let n = 0; n < 2000; n++) {
+    g.fillRect(x0, y0, 1, 1);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x0 += sx; }
+    if (e2 <= dx) { err += dx; y0 += sy; }
+  }
+}
+function ring(g, cx, cy, r, color) {
+  g.fillStyle = color; cx = R(cx); cy = R(cy);
+  let x = R(r), y = 0, err = 1 - x;
+  while (x >= y) {
+    for (const [a, b] of [[x, y], [y, x], [-y, x], [-x, y], [-x, -y], [-y, -x], [y, -x], [x, -y]]) g.fillRect(cx + a, cy + b, 1, 1);
+    y++;
+    if (err < 0) err += 2 * y + 1; else { x--; err += 2 * (y - x) + 1; }
+  }
+}
+
+/* ---------- sprites ---------- */
+const PAL = { K: '#141a38', W: '#ffffff', S: '#dbe9ff', s: '#a7bfec', T: '#cdf7ff', B: '#6fd6ee', b: '#3aa0db', d: '#2265ad', R: '#e4444c', r: '#a22a3d', C: '#ffb03a', Y: '#ffe66b', O: '#f77a2b', N: '#7a4638', n: '#452a35', V: '#9a6bf5', v: '#5b2fb0', L: '#dccbff', P: '#4f62d9' };
+function sprite(rows, swap) {
+  const w = rows[0].length, c = canvas(w, rows.length), g = c.getContext('2d');
+  rows.forEach((row, y) => {
+    if (row.length !== w) throw new Error('Bad sprite row: ' + row);
+    for (let x = 0; x < w; x++) {
+      let ch = row[x];
+      if (ch === '.') continue;
+      if (swap && swap[ch]) ch = swap[ch];
+      rect(g, x, y, 1, 1, PAL[ch]);
+    }
+  });
+  return c;
+}
+function flip(src) { const c = canvas(src.width, src.height), g = c.getContext('2d'); g.translate(src.width, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); return c; }
+function tint(src, color) {
+  const c = canvas(src.width, src.height), g = c.getContext('2d');
+  g.drawImage(src, 0, 0);
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = color; g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+function outline(src, color) {
+  const c = canvas(src.width + 2, src.height + 2), g = c.getContext('2d'), sil = tint(src, color);
+  for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2]]) g.drawImage(sil, dx, dy);
+  g.drawImage(src, 1, 1);
+  return c;
+}
+function variants(frames) {
+  const white = c => tint(c, '#ffffff'), frost = c => tint(c, 'rgba(150,232,255,.65)'), left = frames.map(flip);
+  return { r: frames, l: left, rw: frames.map(white), lw: left.map(white), rf: frames.map(frost), lf: left.map(frost) };
+}
+
+const IMP_TOP = [
+  '......K.........',
+  '.....KbK...K....',
+  '..K..KTbK.KbK...',
+  '.KbK.KTbKKbbK...',
+  '.KTbKKbbbbbbK...',
+  '..KbbbbbbbbbbK..',
+  '..KbTTbbbbbbbbK.',
+  '.KbTTbbbbbbbbbK.',
+  '.KbbKKbbbbKKbbK.',
+  '.KbbbKKbbKKbbbK.',
+  '.KbbWWKbbWWKbbK.',
+  '.KbbbbbbbbbbbbK.',
+  '.KdbbbKKKKKbbdK.',
+  '..KdbbbWbWbbdK..',
+  '...KddddddddK...',
+  '....KKKKKKKK....'
+];
+const SWIFT_TOP = [
+  '.....K......',
+  '..K.KvK.K...',
+  '.KvKKVKKvK..',
+  '.KvVVVVVvK..',
+  '.KVLLVVVVVK.',
+  'KVLVVVVVVVK.',
+  'KVKKVVVKKVK.',
+  'KVVWKVVWKVK.',
+  'KVVVVVVVVVK.',
+  '.KVVKKKKVK..',
+  '.KvVVWWVvK..',
+  '..KvvvvvK...',
+  '...KKKKK....'
+];
+const BALLOON = [
+  '...KKKKK...',
+  '..KRRRRRK..',
+  '.KRWWRRRRK.',
+  'KRWWRRRRRRK',
+  'KRWRRRRRRRK',
+  'KRRRRRRRRRK',
+  'KRRRRRRRRRK',
+  'KrRRRRRRRrK',
+  '.KrRRRRRrK.',
+  '..KrrRrrK..',
+  '...KKrKK...',
+  '....KrK....',
+  '....KKK....'
+];
+function bruteFrame(step) {
+  const c = canvas(32, 32), g = c.getContext('2d');
+  tri(g, 5, 19, 1, 8, 11, 15, PAL.T); tri(g, 27, 19, 31, 8, 21, 15, PAL.T);
+  rect(g, 9 - step * 2, 27, 5, 4, PAL.d); rect(g, 19 + step * 2, 27, 5, 4, PAL.d);
+  disc(g, 16, 20, 9, PAL.b); disc(g, 15, 19, 8, PAL.B); disc(g, 12, 16, 3, PAL.T);
+  disc(g, 16, 8, 6, PAL.b); disc(g, 15, 7, 5, PAL.B); disc(g, 13, 5, 2, PAL.T);
+  const o = outline(c, PAL.K), og = o.getContext('2d');
+  rect(og, 15, 8, 2, 2, PAL.R); rect(og, 20, 8, 2, 2, PAL.R);
+  line(og, 13, 5, 17, 7, PAL.K); line(og, 24, 5, 20, 7, PAL.K);
+  for (let x = 14; x <= 22; x++) rect(og, x, x % 2 ? 13 : 12, 1, 1, PAL.K);
+  rect(og, 18, 19, 2, 2, PAL.d); rect(og, 18, 24, 2, 2, PAL.d);
+  return o;
+}
+function bossSprite() {
+  const c = canvas(62, 44), g = c.getContext('2d');
+  const puffs = [[11, 27, 10], [20, 18, 12], [35, 14, 13], [50, 23, 10], [43, 31, 11], [23, 31, 11], [31, 25, 15]];
+  for (const [x, y, r] of puffs) disc(g, x, y, r, '#7289bd');
+  for (const [x, y, r] of puffs) disc(g, x - 1, y - 2, r - 3, '#a5b9e4');
+  disc(g, 26, 14, 5, '#cfdefa'); disc(g, 43, 15, 3, '#cfdefa'); disc(g, 14, 22, 2, '#cfdefa');
+  const o = outline(c, PAL.K), og = o.getContext('2d');
+  for (let i = -2; i <= 2; i++) {
+    const x = 32 + i * 8, top = Math.abs(i) * 2;
+    tri(og, x - 4, 10, x, top, x + 4, 10, PAL.K); tri(og, x - 2, 9, x, top + 2, x + 2, 9, PAL.T);
+  }
+  for (const x of [20, 37]) { rect(og, x, 20, 9, 5, PAL.K); rect(og, x + 3, 21, 3, 3, PAL.B); rect(og, x + 4, 22, 1, 1, PAL.W); }
+  for (let k = 0; k < 2; k++) { line(og, 18, 15 + k, 29, 19 + k, PAL.K); line(og, 47, 15 + k, 36, 19 + k, PAL.K); }
+  oval(og, 33, 33, 8, 4, PAL.K);
+  for (const x of [28, 33, 38]) tri(og, x - 2, 29, x, 32, x + 2, 29, PAL.W);
+  return o;
+}
+function snowmanFrame(wave) {
+  const c = canvas(22, 32), g = c.getContext('2d');
+  disc(g, 11, 24, 7, PAL.s); disc(g, 10, 23, 6, PAL.W);
+  disc(g, 11, 15, 5, PAL.s); disc(g, 10, 14, 4, PAL.W);
+  disc(g, 11, 8, 4, PAL.s); disc(g, 10, 7, 3, PAL.W);
+  const o = outline(c, PAL.K), og = o.getContext('2d');
+  line(og, 7, 16, 1, 11 + wave * 3, PAL.N); line(og, 17, 16, 22, 19, PAL.N);
+  rect(og, 8, 12, 9, 2, PAL.R); rect(og, 14, 14, 2, 5, PAL.R); rect(og, 14, 18, 2, 1, PAL.r);
+  rect(og, 8, 4, 10, 2, PAL.K); rect(og, 9, 0, 8, 5, PAL.K); rect(og, 10, 1, 6, 4, PAL.P);
+  rect(og, 11, 8, 1, 1, PAL.K); rect(og, 14, 8, 1, 1, PAL.K);
+  rect(og, 14, 10, 5, 1, PAL.O); rect(og, 14, 9, 2, 1, PAL.O);
+  rect(og, 12, 22, 1, 1, PAL.K); rect(og, 12, 26, 1, 1, PAL.K);
+  return o;
+}
+function wheelSprite() {
+  const c = canvas(17, 17), g = c.getContext('2d');
+  disc(g, 8, 8, 7, PAL.n); disc(g, 8, 8, 5, PAL.N);
+  rect(g, 8, 3, 1, 11, PAL.n); rect(g, 3, 8, 11, 1, PAL.n);
+  disc(g, 8, 8, 2, PAL.C);
+  return outline(c, PAL.K);
+}
+function parapetSprite() {
+  const c = canvas(100, 20), g = c.getContext('2d');
+  for (const [x, y, rx, ry] of [[22, 13, 21, 7], [78, 14, 20, 6], [50, 16, 27, 6]]) { oval(g, x, y, rx, ry, PAL.s); oval(g, x - 1, y - 1, rx - 2, ry - 2, PAL.S); oval(g, x - 4, y - 3, Math.floor(rx / 2), 2, PAL.W); }
+  return outline(c, '#7d94cc');
+}
+
+const SPR = {
+  imp: variants([sprite(IMP_TOP.concat(['...KddK..KddK...'])), sprite(IMP_TOP.concat(['..KddK....KddK..']))]),
+  swift: variants([sprite(SWIFT_TOP.concat(['..KvK.KvK...'])), sprite(SWIFT_TOP.concat(['.KvK...KvK..']))]),
+  brute: variants([bruteFrame(0), bruteFrame(1)]),
+  snowman: variants([snowmanFrame(0), snowmanFrame(1)]),
+  balloon: sprite(BALLOON),
+  goldBalloon: sprite(BALLOON, { R: 'C', r: 'O' }),
+  boss: bossSprite(),
+  bossHurt: null,
+  wheel: wheelSprite(),
+  parapet: parapetSprite(),
+  ball: sprite(['.SSS.', 'SWWSS', 'SWWSs', 'SSSss', '.sss.']),
+  bomb: sprite(['..BBB..', '.BTTTB.', 'BTWWTbB', 'BTWWTbB', 'BTTTTbB', '.BbbbB.', '..BBB..']),
+  icicle: sprite(['TT........', 'TTTTT.....', 'BBTTTTTTTT', 'BBBBB.....', 'BB........']),
+  star: outline(sprite(['....Y....', '....Y....', '...YWY...', 'YYYWWYYYY', '.YYYYYYY.', '..YYYYY..', '..YYCYY..', '.YYC.CYY.', '.CC...CC.']), PAL.K),
+  speaker: sprite(['...W.....', '..WW..W..', 'WWWW...W.', 'WWWW.W.W.', 'WWWW.W.W.', 'WWWW...W.', '..WW..W..', '...W.....']),
+  mutedSpeaker: sprite(['...W.....', '..WW.....', 'WWWW.R.R.', 'WWWW..R..', 'WWWW..R..', 'WWWW.R.R.', '..WW.....', '...W.....'])
+};
+SPR.bossHurt = tint(SPR.boss, '#ffffff');
+
+const giftCache = new Map();
+function giftSprite(w, h, color, ribbon) {
+  const key = w + 'x' + h + color + ribbon;
+  let s = giftCache.get(key);
+  if (s) return s;
+  const c = canvas(w + 2, h + 4), g = c.getContext('2d');
+  rect(g, 1, 6, w, h - 2, color);
+  rect(g, 1, 6, w, 1, 'rgba(0,0,0,.35)');
+  rect(g, w - 2, 7, 3, h - 3, 'rgba(0,0,0,.2)');
+  rect(g, 0, 3, w + 2, 3, color); rect(g, 0, 3, w + 2, 1, 'rgba(255,255,255,.4)');
+  const rx = Math.floor(w / 2);
+  rect(g, rx, 3, 2, h + 1, ribbon);
+  rect(g, rx - 2, 0, 2, 1, ribbon); rect(g, rx + 2, 0, 2, 1, ribbon);
+  rect(g, rx - 3, 1, 2, 1, ribbon); rect(g, rx + 3, 1, 2, 1, ribbon);
+  rect(g, rx - 2, 2, 6, 1, ribbon);
+  s = outline(c, PAL.K);
+  giftCache.set(key, s);
+  return s;
+}
+
+/* ---------- 5x7 bitmap font, Latin and Cyrillic (rows in base32) ---------- */
+const FONT = {
+  '0': 'ehjlphe', '1': '4c4444e', '2': 'eh1248v', '3': 'v2421he', '4': '26aiv22', '5': 'vgu11he', '6': '68guhhe', '7': 'v124888', '8': 'ehhehhe', '9': 'ehhf12c',
+  A: 'ehhvhhh', B: 'uhhuhhu', C: 'ehggghe', D: 'sihhhis', E: 'vgguggv', F: 'vgguggg', G: 'ehgnhhf', H: 'hhhvhhh', I: 'e44444e', J: '72222ic', K: 'hikokih', L: 'ggggggv', M: 'hrllhhh', N: 'hhpljhh',
+  O: 'ehhhhhe', P: 'uhhuggg', Q: 'ehhhlid', R: 'uhhukih', S: 'fgge11u', T: 'v444444', U: 'hhhhhhe', V: 'hhhhha4', W: 'hhhllla', X: 'hha4ahh', Y: 'hhha444', Z: 'v1248gv',
+  ' ': '0000000', '.': '00000cc', ',': '0000c48', ':': '0cc0cc0', '!': '4444404', '?': 'eh12404', '-': '000v000', '+': '044v440', '/': '0124 8g0'.replace(' ', ''), '\'': '4480000', '(': '2488842', ')': '8422248', '%': 'op248j3',
+  'Б': 'vgguhhu', 'Г': 'vgggggg', 'Д': '6aaaavh', 'Ё': 'a0vgugv', 'Ж': 'lllelll', 'З': 'eh161he', 'И': 'hhjlphh', 'Й': 'a4hjlph', 'Л': '799999h', 'П': 'vhhhhhh', 'У': 'hhhf1he', 'Ф': '4elllle'.slice(0, 5) + 'e4', 'Ц': 'iiiiv11', 'Ч': 'hhhf111', 'Ш': 'llllllv', 'Щ': 'llllv11', 'Ъ': 'o88e99e', 'Ы': 'hhhtjjt', 'Ь': 'ggguhhu', 'Э': 'eh171he', 'Ю': 'illtlli', 'Я': 'fhhf59h'
+};
+for (const [cyr, lat] of [['А', 'A'], ['В', 'B'], ['Е', 'E'], ['К', 'K'], ['М', 'M'], ['Н', 'H'], ['О', 'O'], ['Р', 'P'], ['С', 'C'], ['Т', 'T'], ['Х', 'X']]) FONT[cyr] = FONT[lat];
+const textCache = new Map();
+const textWidth = (str, scale) => (String(str).length * 6 - 1) * (scale || 1);
+function textSprite(str, color, shadow, cap) {
+  const key = str + '|' + color + '|' + shadow + '|' + cap;
+  let c = textCache.get(key);
+  if (c) return c;
+  c = canvas(Math.max(1, str.length * 6), 8);
+  const g = c.getContext('2d');
+  const paint = (ox, oy, fixed) => {
+    for (let i = 0; i < str.length; i++) {
+      const glyph = FONT[str[i]] || FONT['?'];
+      for (let y = 0; y < 7; y++) {
+        const bits = parseInt(glyph[y], 32);
+        for (let x = 0; x < 5; x++) if (bits & (16 >> x)) rect(g, i * 6 + x + ox, y + oy, 1, 1, fixed || (cap && y < 2 ? cap : color));
+      }
+    }
+  };
+  if (shadow) { paint(1, 0, shadow); paint(0, 1, shadow); paint(1, 1, shadow); }
+  paint(0, 0);
+  if (textCache.size > 500) textCache.clear();
+  textCache.set(key, c);
+  return c;
+}
+function text(str, x, y, color, o) {
+  o = o || {};
+  const up = String(str).toUpperCase(), scale = o.s || 1, w = textWidth(up, scale);
+  const c = textSprite(up, color, o.sh === undefined ? PAL.K : o.sh, o.cap || null);
+  const dx = o.a === 'center' ? x - w / 2 : o.a === 'right' ? x - w : x;
+  ctx.drawImage(c, R(dx), R(y), c.width * scale, c.height * scale);
+}
+
+/* ---------- screen and background ---------- */
+let view = null;
+const skyLayer = canvas(1, 1), landLayer = canvas(1, 1);
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  const dw = Math.max(1, R(window.innerWidth * dpr)), dh = Math.max(1, R(window.innerHeight * dpr));
+  const k = Math.max(1, Math.floor(Math.min(dw / W, dh / H)));
+  const lw = Math.ceil(dw / k), lh = Math.ceil(dh / k);
+  screenCv.width = dw; screenCv.height = dh;
+  lo.width = lw; lo.height = lh;
+  const ox = Math.floor((lw - W) / 2), oy = lh - H;
+  view = { dpr, k, lw, lh, ox, oy, left: -ox, right: lw - ox, top: -oy };
+  buildBackground();
+}
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const TIERS = [[-12, 46, 40], [-36, 39, 37], [-59, 31, 34], [-80, 23, 31], [-99, 15, 27]];
+const LIGHTS = [];
+(() => {
+  const colors = ['#ff5d6c', '#ffd45e', '#5ee0ff', '#7dff9b', '#ff8ef2'];
+  let k = 0;
+  for (const [base, hw] of TIERS) {
+    const n = R(hw / 7) + 1;
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1);
+      LIGHTS.push({ x: R(TREE_X + (u - 0.5) * hw * 1.4), y: R(GROUND + base - 5 - u * 7 + Math.sin(u * Math.PI) * 4), c: colors[k++ % colors.length], ph: rnd(0, TAU) });
+    }
+  }
+})();
+function hills(g, base, amp, color, freq, crest) {
+  for (let x = view.left - 8; x <= view.right + 8; x++) {
+    const y = R(base + Math.sin(x * freq) * amp + Math.sin(x * freq * 2.7 + 1) * amp * 0.35);
+    rect(g, x, y, 1, H - y + 10, color);
+    if (crest) rect(g, x, y, 1, 1 + (x & 1), crest);
+  }
+}
+function pine(g, x, base, h, color, snow) {
+  for (let i = 0; i < 3; i++) {
+    const y = base - i * R(h * 0.24), w = R(h * (0.34 - i * 0.07));
+    tri(g, x - w, y, x, y - R(h * 0.5), x + w, y, color);
+  }
+  rect(g, x, base - R(h * 0.98), 1, 2, snow);
+}
+function house(g, x, base, wall, dark) {
+  rect(g, x - 20, base - 24, 40, 28, PAL.K); rect(g, x - 19, base - 23, 38, 27, wall);
+  for (let y = base - 20; y < base + 3; y += 4) rect(g, x - 19, y, 38, 1, dark);
+  rect(g, x + 7, base - 42, 7, 14, PAL.K); rect(g, x + 8, base - 41, 5, 13, PAL.n); rect(g, x + 6, base - 43, 9, 2, PAL.S);
+  tri(g, x - 26, base - 22, x, base - 45, x + 26, base - 22, PAL.K);
+  tri(g, x - 23, base - 23, x, base - 43, x + 23, base - 23, '#3b2a55');
+  line(g, x - 24, base - 23, x, base - 44, PAL.S); line(g, x, base - 44, x + 24, base - 23, PAL.S);
+  line(g, x - 23, base - 23, x, base - 43, PAL.W); line(g, x, base - 43, x + 23, base - 23, PAL.W);
+  for (const wx of [-14, 5]) {
+    g.globalAlpha = 0.16; rect(g, x + wx - 3, base - 19, 15, 15, PAL.Y); g.globalAlpha = 1;
+    rect(g, x + wx - 1, base - 17, 11, 11, PAL.K); rect(g, x + wx, base - 16, 9, 9, '#ffd978');
+    rect(g, x + wx + 4, base - 16, 1, 9, PAL.N); rect(g, x + wx, base - 12, 9, 1, PAL.N);
+    rect(g, x + wx - 1, base - 6, 11, 2, PAL.S);
+  }
+}
+function drawTree(g) {
+  rect(g, TREE_X - 6, GROUND - 14, 13, 17, PAL.K); rect(g, TREE_X - 5, GROUND - 14, 11, 16, PAL.N); rect(g, TREE_X + 1, GROUND - 14, 5, 16, PAL.n);
+  for (const [b, hw, h] of TIERS) {
+    const base = GROUND + b, c = canvas(hw * 2 + 1, h + 8), tg = c.getContext('2d');
+    const bottom = dx => h + 2 - R(Math.pow(Math.abs(dx) / hw, 2) * 4) + ((dx + 80) % 9 < 3 ? 2 : (dx + 80) % 9 < 5 ? 1 : 0);
+    for (let dx = -hw; dx <= hw; dx++) {
+      const top = Math.ceil(h * Math.pow(Math.abs(dx) / hw, 1.1));
+      for (let y = top; y <= bottom(dx); y++) {
+        const shade = dx / hw + ((dx + y) & 1 ? 0.07 : -0.07);
+        let color = shade < -0.3 ? '#1b4c40' : shade < 0.3 ? '#276a49' : '#378b50';
+        if (((dx * 7 + y * 13) % 19 + 19) % 19 === 0) color = '#15403a';
+        else if (((dx * 5 + y * 11) % 29 + 29) % 29 === 0) color = '#55a95a';
+        rect(tg, dx + hw, y, 1, 1, color);
+      }
+    }
+    const o = outline(c, PAL.K), og = o.getContext('2d');
+    for (let dx = -hw + 1; dx < hw; dx++) {
+      const y = bottom(dx) + 1;
+      rect(og, dx + hw + 1, y - 1, 1, 2, PAL.W);
+      if ((dx + 80) % 7 < 2) rect(og, dx + hw + 1, y - 2, 1, 1, PAL.S);
+    }
+    g.drawImage(o, TREE_X - hw - 1, base - h - 1);
+  }
+  for (let i = 1; i < LIGHTS.length; i++) if (LIGHTS[i].x > LIGHTS[i - 1].x) line(g, LIGHTS[i - 1].x, LIGHTS[i - 1].y, LIGHTS[i].x, LIGHTS[i].y, '#10302c');
+  const toys = [[-28, -22, '#e4444c'], [19, -20, '#ffd166'], [2, -31, '#3b82f6'], [-16, -46, '#ffd166'], [21, -45, '#ec4899'], [-6, -65, '#e4444c'], [13, -70, '#38bdf8'], [-8, -87, '#a855f7'], [5, -104, '#ffd166'], [34, -18, '#a855f7'], [-35, -16, '#38bdf8']];
+  for (const [dx, dy, c] of toys) {
+    disc(g, TREE_X + dx, GROUND + dy, 3, PAL.K); disc(g, TREE_X + dx, GROUND + dy, 2, c);
+    rect(g, TREE_X + dx - 1, GROUND + dy - 1, 1, 1, PAL.W);
+  }
+}
+function buildBackground() {
+  for (const layer of [skyLayer, landLayer]) { layer.width = view.lw; layer.height = view.lh; }
+  const s = skyLayer.getContext('2d'), img = s.createImageData(view.lw, view.lh);
+  const stops = ['#0b0e2a', '#101442', '#181d52', '#222763', '#2f2f72', '#40387c', '#4d3d80'].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+  for (let y = 0; y < view.lh; y++) {
+    const f = y / Math.max(1, view.lh - 1) * (stops.length - 1.001), i = Math.floor(f), t = clamp((f - i - 0.25) * 2, 0, 1);
+    for (let x = 0; x < view.lw; x++) {
+      const c = stops[t * 16 > BAYER[(x & 3) + (y & 3) * 4] + 0.5 ? i + 1 : i], p = (y * view.lw + x) * 4;
+      img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; img.data[p + 3] = 255;
+    }
+  }
+  s.putImageData(img, 0, 0);
+  const mx = view.lw - 48, my = 46;
+  s.globalAlpha = 0.07; disc(s, mx, my, 24, '#fff4c8'); disc(s, mx, my, 19, '#fff4c8'); s.globalAlpha = 1;
+  disc(s, mx, my, 13, '#fff1b8'); disc(s, mx - 2, my - 2, 10, '#fff8d6');
+  disc(s, mx - 4, my - 2, 2, '#e9d59a'); disc(s, mx + 4, my + 4, 2, '#e9d59a'); disc(s, mx + 3, my - 6, 1, '#e9d59a');
+
+  const g = landLayer.getContext('2d');
+  g.setTransform(1, 0, 0, 1, view.ox, view.oy);
+  let seed = 11;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  hills(g, 143, 13, '#2b366f', 0.021);
+  for (let x = view.left - 8; x < view.right + 12; x += 10 + R(rand() * 9)) pine(g, x, 166 + R(rand() * 8), 17 + R(rand() * 18), '#141c48', '#3a4a86');
+  hills(g, 170, 5, '#5a69a9', 0.037, '#7d8cc6');
+  house(g, 45, 177, '#8f3a4c', '#6e2b3c');
+  house(g, 339, 178, '#2f6889', '#24516d');
+  for (let x = view.left - 8; x <= view.right + 8; x++) {
+    const y = R(GROUND - 4 + Math.sin(x * 0.045) * 2 + Math.sin(x * 0.11));
+    rect(g, x, y - 1, 1, 1, '#7d94cc');
+    rect(g, x, y, 1, H - y + 10, '#eef4ff');
+    rect(g, x, 195 + (x & 1), 1, H, '#d3e1fb');
+    rect(g, x, 208 + (x & 1), 1, H, '#b9ccf3');
+  }
+  for (let i = 0; i < 160; i++) rect(g, view.left + rand() * view.lw, GROUND + 1 + rand() * 30, 1 + (rand() > 0.8), 1, rand() > 0.5 ? '#ffffff' : '#bfd0f5');
+  drawTree(g);
+}
+
+/* ---------- game state ---------- */
+const TYPES = {
+  imp:   { hp: 1, speed: 30, points: 100 },
+  swift: { hp: 1, speed: 54, points: 150 },
+  brute: { hp: 3, speed: 18, points: 350 },
+  flyer: { hp: 1, speed: 34, points: 200 }
+};
+const WAVES = [
+  { every: 1.8,  pair: 0,    types: ['imp'] },
+  { every: 1.3,  pair: 0.08, types: ['imp', 'imp', 'swift'] },
+  { every: 1.08, pair: 0.16, types: ['imp', 'imp', 'swift', 'flyer'] },
+  { every: 0.98, pair: 0.2,  types: ['imp', 'swift', 'flyer', 'brute'] },
+  { every: 1.5,  pair: 0.1,  types: ['imp', 'swift', 'flyer'] }
+];
+const GIFTS = [[-46, 10, 9, '#e4444c', '#ffd166'], [-33, 11, 11, '#3b82f6', '#ffffff'], [-20, 9, 8, '#22a55e', '#ff6b6b'], [-7, 12, 10, '#a855f7', '#ffe08a'], [8, 9, 12, '#f59e0b', '#7c2d12'], [21, 11, 9, '#ec4899', '#fff1f2'], [34, 9, 10, '#14b8a6', '#fde047'], [47, 11, 9, '#ef4444', '#e0f2fe']];
+
+let G = null;
+let FX = { parts: [], texts: [], rings: [] };
+let ui = [];
+const pointer = { x: TREE_X, y: 90, sx: -99, sy: -99, seen: false };
+
+function makeGame(state) {
+  return {
+    state, t: 0, hour: 0, score: 0, combo: 0, lost: 0, saved: 0,
+    ammo: MAX_AMMO, reload: 0, throws: 0, goodThrows: 0,
+    presents: GIFTS.map(([dx, w, h, color, ribbon]) => {
+      const x = TREE_X + dx, y = R(GROUND - giftSprite(w, h, color, ribbon).height / 2 + 2);
+      return { x, y, hx: x, hy: y, w, h, color, ribbon, state: 'home', t: 0, fx: 0, fy: 0 };
+    }),
+    enemies: [], balls: [], icicles: [], boss: null, bonus: null, friend: null,
+    spawnT: 1.2, bonusT: 9, friendT: 16,
+    triple: 0, bombs: 0, freeze: 0, stun: 0, shake: 0, recoil: 0, aimAngle: -Math.PI / 2,
+    banner: state === 'playing' ? { i: 0, t: 2.6 } : null,
+    lastTick: -1, endT: 0, shown: false, fwT: 0, newBest: false
+  };
+}
+const mult = () => Math.min(3, 1 + Math.floor(G.combo / 5) * 0.5);
+const clockMinutes = () => 19 * 60 + Math.floor(Math.min(G.t, DURATION) / HOUR * 60 + 1e-6);
+function clockText() { const m = clockMinutes(); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+
+/* ---------- effects ---------- */
+function particle(p) { if (FX.parts.length < 700) FX.parts.push(p); }
+function burst(x, y, n, color, speed, gravity, max) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd(0, TAU), v = rnd(speed * 0.2, speed);
+    particle({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: rnd(max * 0.5, max), color, size: Math.random() < 0.3 ? 2 : 1, g: gravity });
+  }
+}
+function splash(x, y, n) { burst(x, y, n, '#ffffff', 62, 170, 0.7); }
+function addText(x, y, str, color) {
+  const half = textWidth(str) / 2 + 3;
+  FX.texts.push({ x: clamp(x, view.left + half, view.right - half), y, str, color, life: 0 });
+}
+function addScore(base, x, y) {
+  G.combo++;
+  const m = mult(), pts = R(base * m);
+  G.score += pts;
+  addText(x, y, '+' + pts, m > 1 ? '#ffb03a' : '#fff1a8');
+}
+
+/* ---------- enemies ---------- */
+function spawnEnemy(type, from) {
+  const cfg = TYPES[type];
+  const side = from ? (from.x < TREE_X ? -1 : 1) : (Math.random() < 0.5 ? -1 : 1);
+  const e = { type, side, x: side < 0 ? view.left - 18 : view.right + 18, y: GROUND + R(rnd(-1, 3)), hp: cfg.hp, maxHp: cfg.hp, speed: cfg.speed * rnd(0.9, 1.1), points: cfg.points, state: 'approach', target: null, grabT: 0, carry: null, anim: rnd(0, 10), flash: 0, vy: 0, alt: 0, dead: false };
+  if (from) { e.x = from.x; e.y = from.y; e.state = 'falling'; }
+  else if (type === 'flyer') { e.alt = rnd(56, 100); e.y = e.alt; }
+  G.enemies.push(e);
+  return e;
+}
+function chooseTarget(e) {
+  const home = G.presents.filter(p => p.state === 'home');
+  if (!home.length) return null;
+  const free = home.filter(p => !G.enemies.some(o => o !== e && !o.dead && o.target === p));
+  return pick(free.length ? free : home);
+}
+function hitbox(e) {
+  if (e.type === 'flyer') return [e.x, e.y, 9];
+  if (e.type === 'brute') return [e.x, e.y - 16, 14];
+  if (e.type === 'swift') return [e.x, e.y - 7, 7];
+  return [e.x, e.y - 9, 9];
+}
+const carryY = (e, p) => e.type === 'flyer' ? e.y + 13 : e.y - (e.type === 'brute' ? 32 : e.type === 'swift' ? 14 : 17) - p.h / 2 - 3;
+function updateEnemy(e, dt) {
+  e.flash = Math.max(0, e.flash - dt);
+  if (e.state === 'falling') {
+    e.vy += GRAV * 0.45 * dt; e.y += e.vy * dt;
+    if (e.y >= GROUND) { e.y = GROUND + R(rnd(-1, 3)); e.vy = 0; e.state = 'approach'; splash(e.x, e.y, 8); }
+    return;
+  }
+  if (G.freeze > 0) return;
+  e.anim += dt;
+  const fly = e.type === 'flyer', step = e.speed * dt;
+  if (e.state !== 'escape' && (!e.target || e.target.state !== 'home')) { e.target = chooseTarget(e); e.state = 'approach'; }
+  if (e.state === 'approach') {
+    const tx = e.target ? e.target.hx : TREE_X + e.side * 64;
+    const dx = tx - e.x;
+    e.x += clamp(dx, -step, step);
+    if (fly) {
+      const goal = e.target ? e.target.hy - 13 : 0;
+      const ty = e.target && Math.abs(dx) < 24 ? goal : e.alt + Math.sin(e.anim * 3) * 3;
+      e.y += clamp(ty - e.y, -step * 1.4, step * 1.4);
+      if (e.target && Math.abs(dx) < 1 && Math.abs(goal - e.y) < 1.5) { e.state = 'grab'; e.grabT = 0.7; }
+    } else if (e.target && Math.abs(dx) < 1) { e.state = 'grab'; e.grabT = 0.8; }
+  } else if (e.state === 'grab') {
+    e.grabT -= dt;
+    if (e.grabT <= 0) { e.carry = e.target; e.target = null; e.carry.state = 'carried'; e.state = 'escape'; SFX.steal(); }
+  } else if (e.state === 'escape') {
+    e.x += e.side * step * 0.7;
+    if (fly) e.y += clamp(e.alt - e.y, -step, step);
+    if (e.x < view.left - 16 || e.x > view.right + 16) { losePresent(e); return; }
+  }
+  if (e.carry) { e.carry.x = e.x; e.carry.y = carryY(e, e.carry); }
+}
+function losePresent(e) {
+  e.dead = true;
+  if (!e.carry) return;
+  e.carry.state = 'lost'; e.carry = null;
+  G.lost++; G.shake = 0.35; SFX.lost();
+  addText(e.x, GROUND - 40, tr('giftLost'), '#ff8a8a');
+}
+function dropPresent(p) { p.state = 'returning'; p.t = 0; p.fx = p.x; p.fy = p.y; }
+function updatePresents(dt) {
+  for (const p of G.presents) {
+    if (p.state !== 'returning') continue;
+    p.t += dt / 0.8;
+    const k = Math.min(1, p.t);
+    p.x = p.fx + (p.hx - p.fx) * k;
+    p.y = p.fy + (p.hy - p.fy) * k - Math.sin(k * Math.PI) * 27;
+    if (k >= 1) p.state = 'home';
+  }
+}
+function damageEnemy(e, dmg) {
+  if (e.dead) return;
+  e.hp -= dmg; e.flash = 0.14;
+  const [x, y] = hitbox(e);
+  if (e.hp > 0) { e.x += (e.state === 'escape' ? -e.side : e.side) * 5; SFX.hit(); return; }
+  e.dead = true;
+  if (e.carry) { dropPresent(e.carry); e.carry = null; }
+  addScore(e.points, x, y - 14);
+  burst(x, y, 20, e.type === 'swift' ? '#c4a8ff' : '#9fe4ff', 70, 150, 0.9);
+  splash(x, y, 8);
+  SFX.hit();
+}
+
+/* ---------- boss, bonus, friend ---------- */
+function spawnBoss() {
+  G.boss = { x: TREE_X, y: view.top - 48, hp: 22, maxHp: 22, t: 0, dropT: 3, icicleT: 4, flash: 0, melting: 0 };
+  SFX.roar(); G.shake = 0.6;
+}
+function updateBoss(dt) {
+  const B = G.boss;
+  if (!B) return;
+  B.flash = Math.max(0, B.flash - dt);
+  if (B.hp <= 0) { B.melting += dt; if (B.melting > 1.2) G.boss = null; return; }
+  if (G.freeze > 0) return;
+  B.t += dt;
+  const enter = Math.min(1, B.t / 2), ease = 1 - Math.pow(1 - enter, 3), from = view.top - 48;
+  B.y = from + (82 + Math.sin(B.t * 1.4) * 7 - from) * ease;
+  B.x = TREE_X + Math.sin(B.t * 0.55) * 116;
+  if (enter < 1) return;
+  B.dropT -= dt;
+  if (B.dropT <= 0) { B.dropT = 3.6; if (G.enemies.length < 9) spawnEnemy(pick(['imp', 'imp', 'swift']), { x: B.x, y: B.y + 16 }); }
+  B.icicleT -= dt;
+  if (B.icicleT <= 0) { B.icicleT = 4.4; G.icicles.push({ x: B.x, y: B.y + 18, sx: B.x, sy: B.y + 18, t: 0, dead: false }); SFX.icicle(); }
+}
+function damageBoss(dmg) {
+  const B = G.boss;
+  if (!B || B.hp <= 0) return;
+  const real = Math.min(dmg, B.hp);
+  B.hp -= real; B.flash = 0.1; SFX.hit();
+  G.score += 120 * real;
+  addText(B.x + rnd(-15, 15), B.y + 28, '+' + 120 * real, '#bfe9ff');
+  if (B.hp <= 0) {
+    G.score += 3000; G.shake = 0.7;
+    addText(B.x, B.y, tr('bossDown'), '#9ff4ff');
+    burst(B.x, B.y, 140, '#e2f7ff', 114, 75, 1.6);
+    G.icicles.forEach(i => { i.dead = true; });
+    SFX.win();
+  }
+}
+function updateIcicles(dt) {
+  if (G.freeze > 0) return;
+  for (const ic of G.icicles) {
+    if (ic.dead) continue;
+    ic.t += dt / 2.1;
+    ic.x = ic.sx + (CANNON.x - ic.sx) * ic.t;
+    ic.y = ic.sy + (CANNON.y - ic.sy) * ic.t;
+    if (ic.t >= 1) {
+      ic.dead = true; G.stun = 1.5; G.shake = 0.3; SFX.frost();
+      burst(CANNON.x, CANNON.y, 26, '#bff3ff', 66, 90, 0.8);
+      addText(CANNON.x, CANNON.y - 26, tr('frozen'), '#9fe8ff');
+    }
+  }
+}
+function spawnBonus() {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const kinds = ['triple', 'bomb', 'freeze'];
+  if (G.lost > 0) kinds.push('gift', 'gift');
+  const base = rnd(56, 96);
+  G.bonus = { side, x: side < 0 ? view.left - 12 : view.right + 12, y: base, base, t: 0, kind: pick(kinds) };
+}
+function takeBonus() {
+  const b = G.bonus;
+  if (!b) return;
+  G.bonus = null;
+  burst(b.x, b.y, 44, '#ffd96b', 90, 90, 1);
+  SFX.bonus();
+  let name = '';
+  if (b.kind === 'triple') { G.triple = 10; name = tr('triple'); }
+  else if (b.kind === 'bomb') { G.bombs = 4; name = tr('bombs'); }
+  else if (b.kind === 'freeze') { G.freeze = 4.5; name = tr('freeze'); SFX.frost(); }
+  else {
+    const p = G.presents.find(q => q.state === 'lost');
+    if (p) { p.x = b.x; p.y = b.y; dropPresent(p); G.lost--; name = tr('giftBack'); }
+    else { G.score += 1000; name = '+1000'; }
+  }
+  addText(b.x, b.y - 14, name, '#ffe27a');
+}
+function updateBonus(dt) {
+  if (!G.bonus) { G.bonusT -= dt; if (G.bonusT <= 0) { spawnBonus(); G.bonusT = rnd(10, 14); } return; }
+  const b = G.bonus;
+  b.t += dt; b.x -= b.side * 34 * dt; b.y = b.base + Math.sin(b.t * 2.2) * 7;
+  if (b.x < view.left - 18 || b.x > view.right + 18) G.bonus = null;
+}
+function updateFriend(dt) {
+  if (!G.friend) {
+    G.friendT -= dt;
+    if (G.friendT <= 0 && G.t < DURATION - 12) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      G.friend = { side, x: side < 0 ? view.left - 14 : view.right + 14, y: GROUND + 6, t: 0, hit: false };
+      G.friendT = rnd(17, 25);
+    }
+    return;
+  }
+  const f = G.friend;
+  f.t += dt; f.x -= f.side * (f.hit ? 38 : 19) * dt;
+  if (f.x < view.left - 18 || f.x > view.right + 18) G.friend = null;
+}
+
+/* ---------- snowballs ---------- */
+function solve(tx, ty) {
+  const dx = tx - CANNON.x, dy = ty - CANNON.y;
+  const T = clamp(0.28 + Math.hypot(dx, dy) / 480, 0.34, 0.92);
+  return { vx: dx / T, vy: (dy - 0.5 * GRAV * T * T) / T, T };
+}
+function throwAt(tx, ty) {
+  if (!G || G.state !== 'playing' || G.stun > 0) return false;
+  if (G.ammo < 1) { SFX.empty(); return false; }
+  G.ammo--; G.throws++;
+  ty = Math.min(ty, GROUND - 3);
+  const bomb = G.bombs > 0;
+  if (bomb) G.bombs--;
+  const spread = G.triple > 0 ? [-23, 0, 23] : [0];
+  const volley = { left: spread.length, hit: false };
+  for (const off of spread) {
+    const v = solve(tx + off, ty);
+    G.balls.push({ x: CANNON.x, y: CANNON.y, vx: v.vx, vy: v.vy, r: bomb ? 4 : 3, bomb, volley, dead: false });
+  }
+  const v0 = solve(tx, ty);
+  G.aimAngle = Math.atan2(v0.vy, v0.vx);
+  G.recoil = 1;
+  SFX.throw();
+  return true;
+}
+function touches(b, x, y, r) { const dx = b.x - x, dy = b.y - y, k = r + b.r; return dx * dx + dy * dy <= k * k; }
+function findHit(b) {
+  for (const e of G.enemies) {
+    if (e.dead) continue;
+    const [x, y, r] = hitbox(e);
+    if (touches(b, x, y, r) || (e.type === 'flyer' && touches(b, e.x, e.y - 20, 6))) return { kind: 'enemy', o: e };
+  }
+  for (const ic of G.icicles) if (!ic.dead && touches(b, ic.x, ic.y, 6)) return { kind: 'icicle', o: ic };
+  const bn = G.bonus;
+  if (bn && (touches(b, bn.x, bn.y, 8) || touches(b, bn.x, bn.y - 15, 6))) return { kind: 'bonus', o: bn };
+  const f = G.friend;
+  if (f && !f.hit && touches(b, f.x, f.y - 17, 10)) return { kind: 'friend', o: f };
+  if (G.boss && G.boss.hp > 0 && touches(b, G.boss.x, G.boss.y, 24)) return { kind: 'boss', o: G.boss };
+  return null;
+}
+function applyHit(hit) {
+  if (hit.kind === 'enemy') damageEnemy(hit.o, 1);
+  else if (hit.kind === 'boss') damageBoss(1);
+  else if (hit.kind === 'icicle') { hit.o.dead = true; addScore(60, hit.o.x, hit.o.y - 8); SFX.hit(); }
+  else if (hit.kind === 'bonus') takeBonus();
+  else {
+    hit.o.hit = true; G.combo = 0; G.score = Math.max(0, G.score - 300);
+    addText(hit.o.x, hit.o.y - 46, tr('friendHit'), '#ffb4b4'); SFX.oops();
+  }
+}
+function explode(b) {
+  const radius = 35;
+  let any = false;
+  const near = (x, y, r) => Math.hypot(x - b.x, y - b.y) < radius + r;
+  FX.rings.push({ x: b.x, y: b.y, t: 0 });
+  burst(b.x, b.y, 40, '#dff5ff', 100, 150, 0.9);
+  SFX.boom(); G.shake = Math.max(G.shake, 0.18);
+  for (const e of G.enemies.slice()) {
+    const [x, y, r] = hitbox(e);
+    if (!e.dead && near(x, y, r)) { damageEnemy(e, 3); any = true; }
+  }
+  for (const ic of G.icicles) if (!ic.dead && near(ic.x, ic.y, 4)) { applyHit({ kind: 'icicle', o: ic }); any = true; }
+  if (G.boss && G.boss.hp > 0 && near(G.boss.x, G.boss.y, 21)) { damageBoss(3); any = true; }
+  if (G.bonus && near(G.bonus.x, G.bonus.y, 6)) { takeBonus(); any = true; }
+  return any;
+}
+function endBall(b) {
+  if (b.dead) return;
+  b.dead = true;
+  if (--b.volley.left === 0) { if (b.volley.hit) G.goodThrows++; else G.combo = 0; }
+}
+function impact(b, hit) {
+  splash(b.x, b.y, 10);
+  if (hit && hit.kind !== 'friend') b.volley.hit = true;
+  if (b.bomb) { if (explode(b)) b.volley.hit = true; if (hit && hit.kind === 'friend') applyHit(hit); }
+  else if (hit) applyHit(hit);
+  endBall(b);
+}
+function updateBall(b, dt) {
+  const n = Math.ceil(dt / (1 / 240)), h = dt / n;
+  for (let i = 0; i < n && !b.dead; i++) {
+    b.x += b.vx * h; b.y += b.vy * h + 0.5 * GRAV * h * h; b.vy += GRAV * h;
+    const hit = findHit(b);
+    if (hit) impact(b, hit);
+    else if (b.vy > 0 && b.y >= GROUND + 2) impact(b, null);
+    else if (b.x < view.left - 27 || b.x > view.right + 27 || b.y > H + 18) endBall(b);
+  }
+}
+
+/* ---------- game loop logic ---------- */
+function updateFx(dt) {
+  for (const p of FX.parts) { p.life += dt; p.vy += p.g * dt; p.vx *= 1 - 1.4 * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+  FX.parts = FX.parts.filter(p => p.life < p.max);
+  for (const t of FX.texts) { t.life += dt; t.y -= 11 * dt; }
+  FX.texts = FX.texts.filter(t => t.life < 1.4);
+  for (const r of FX.rings) r.t += dt;
+  FX.rings = FX.rings.filter(r => r.t < 0.35);
+}
+function fireworks(dt) {
+  G.fwT -= dt;
+  if (G.fwT > 0) return;
+  G.fwT = rnd(0.22, 0.55);
+  const x = rnd(view.left + 40, view.right - 40), y = rnd(view.top + 28, 100);
+  const color = 'hsl(' + Math.floor(rnd(0, 360)) + ',95%,68%)';
+  burst(x, y, 70, color, 85, 33, 1.6);
+  burst(x, y, 18, '#ffffff', 40, 33, 1);
+  if (G.endT < 9) SFX.firework();
+}
+function endGame(win) {
+  G.state = win ? 'won' : 'lost';
+  G.endT = 0; G.banner = null;
+  musicStop();
+  if (win) {
+    for (const p of G.presents) if (p.state === 'carried') dropPresent(p);
+    G.saved = PRESENTS - G.lost;
+    G.score += G.saved * 500;
+    for (const e of G.enemies) { const [x, y] = hitbox(e); splash(x, y, 16); }
+    G.enemies = []; G.icicles = []; G.balls = []; G.bonus = null; G.friend = null;
+    if (G.boss) G.boss.hp = 0;
+    G.triple = G.bombs = G.freeze = G.stun = 0;
+    SFX.win();
+  } else SFX.lose();
+  G.newBest = best > 0 && G.score > best;
+  if (G.score > best) { best = G.score; store.set('snowball-best', String(best)); }
+}
+function update(dt) {
+  updateSnow(dt);
+  if (G.state === 'paused' || G.state === 'menu') return;
+  updateFx(dt);
+  G.shake = Math.max(0, G.shake - dt);
+  G.recoil = Math.max(0, G.recoil - dt * 6);
+  if (G.state === 'won' || G.state === 'lost') {
+    G.endT += dt;
+    updatePresents(dt); updateBoss(dt);
+    if (G.state === 'won') fireworks(dt); else for (const e of G.enemies) e.anim += dt;
+    if (G.endT > 1.6) G.shown = true;
+    return;
+  }
+  G.t += dt;
+  G.triple = Math.max(0, G.triple - dt);
+  G.freeze = Math.max(0, G.freeze - dt);
+  G.stun = Math.max(0, G.stun - dt);
+  if (G.banner) G.banner.t -= dt;
+  if (G.ammo < MAX_AMMO) { G.reload += dt; if (G.reload >= RELOAD) { G.reload -= RELOAD; G.ammo++; } } else G.reload = 0;
+
+  const hour = Math.min(HOURS - 1, Math.floor(G.t / HOUR));
+  if (hour !== G.hour) {
+    G.hour = hour; G.banner = { i: hour, t: 2.6 }; SFX.chime();
+    if (hour === HOURS - 1) spawnBoss();
+  }
+  const left = DURATION - G.t;
+  if (left <= 10 && left > 0 && Math.ceil(left) !== G.lastTick) { G.lastTick = Math.ceil(left); SFX.tick(); }
+
+  if (G.freeze <= 0) G.spawnT -= dt;
+  if (G.spawnT <= 0 && left > 5) {
+    const wave = WAVES[G.hour];
+    spawnEnemy(pick(wave.types));
+    if (Math.random() < (wave.pair || 0)) spawnEnemy(pick(wave.types));
+    G.spawnT = wave.every * rnd(0.75, 1.25);
+  }
+  for (const e of G.enemies) if (!e.dead) updateEnemy(e, dt);
+  updateBoss(dt); updateIcicles(dt); updateBonus(dt); updateFriend(dt);
+  for (const b of G.balls) if (!b.dead) updateBall(b, dt);
+  updatePresents(dt);
+  G.enemies = G.enemies.filter(e => !e.dead);
+  G.balls = G.balls.filter(b => !b.dead);
+  G.icicles = G.icicles.filter(i => !i.dead);
+  if (G.lost >= PRESENTS) endGame(false);
+  else if (G.t >= DURATION) endGame(true);
+}
+
+/* ---------- snow and stars ---------- */
+const STARS = Array.from({ length: 70 }, () => ({ u: Math.random(), v: Math.pow(Math.random(), 1.3) * 0.62, big: Math.random() < 0.08, ph: rnd(0, TAU) }));
+const FLAKES = Array.from({ length: 110 }, () => ({ u: Math.random(), v: Math.random(), big: Math.random() < 0.18, sp: rnd(0.035, 0.08), ph: rnd(0, TAU) }));
+function updateSnow(dt) {
+  for (const f of FLAKES) { f.v += f.sp * dt * (f.big ? 1.4 : 0.9); if (f.v > 1.02) { f.v = -0.02; f.u = Math.random(); } }
+}
+function drawStars(time) {
+  for (const s of STARS) {
+    const x = R(s.u * view.lw), y = R(s.v * view.lh);
+    if (Math.hypot(x - (view.lw - 48), y - 46) < 20) continue;
+    const a = Math.abs(Math.sin(time * 1.2 + s.ph));
+    ctx.globalAlpha = 0.25 + 0.7 * a;
+    rect(ctx, x, y, 1, 1, '#fff');
+    if (s.big && a > 0.6) { rect(ctx, x - 1, y, 3, 1, '#fff'); rect(ctx, x, y - 1, 1, 3, '#fff'); }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawSnow(time) {
+  ctx.globalAlpha = 0.8;
+  for (const f of FLAKES) {
+    const n = f.big ? 2 : 1;
+    rect(ctx, (f.u + Math.sin(time * 0.6 + f.ph) * 0.012) * view.lw, f.v * view.lh, n, n, '#fff');
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- drawing the world ---------- */
+function drawImageAt(img, x, y) { ctx.drawImage(img, R(x), R(y)); }
+function drawCentered(img, x, y) { drawImageAt(img, x - img.width / 2, y - img.height / 2); }
+function drawGift(p) { drawCentered(giftSprite(p.w, p.h, p.color, p.ribbon), p.x, p.y); }
+function drawLights(time) {
+  for (const l of LIGHTS) {
+    const on = Math.sin(time * 3 + l.ph) > -0.25;
+    if (on) { ctx.globalAlpha = 0.35; rect(ctx, l.x - 2, l.y - 1, 4, 2, l.c); rect(ctx, l.x - 1, l.y - 2, 2, 4, l.c); }
+    ctx.globalAlpha = on ? 1 : 0.55;
+    rect(ctx, l.x - 1, l.y - 1, 2, 2, l.c);
+  }
+  const y = GROUND - 130;
+  ctx.globalAlpha = 0.12 + 0.08 * Math.sin(time * 2); disc(ctx, TREE_X, y, 12, '#ffe27a');
+  ctx.globalAlpha = 1;
+  drawCentered(SPR.star, TREE_X, y);
+  if (Math.sin(time * 2.4) > 0.6) for (const [dx, dy] of [[-8, -6], [8, -6], [0, -10]]) rect(ctx, TREE_X + dx, y + dy, 1, 1, '#fff8c0');
+}
+function setOf(e) { return e.type === 'flyer' ? SPR.imp : SPR[e.type]; }
+function drawEnemy(e) {
+  const walking = (e.state === 'approach' || e.state === 'escape') && G.freeze <= 0;
+  const dir = e.state === 'escape' ? e.side : -e.side;
+  const frame = walking ? Math.floor(e.anim * (e.type === 'brute' ? 3 : e.type === 'swift' ? 11 : 7)) % 2 : 0;
+  const shiver = e.state === 'grab' ? (Math.floor(e.anim * 24) % 2 ? 1 : -1) : 0;
+  const img = setOf(e)[(dir > 0 ? 'r' : 'l') + (e.flash > 0 ? 'w' : G.freeze > 0 ? 'f' : '')][frame];
+  const x = R(e.x) + shiver, y = R(e.y);
+  const hop = G.state === 'lost' ? R(Math.abs(Math.sin(e.anim * 7)) * 6) : 0;
+  if (e.type === 'flyer') {
+    const sway = R(Math.sin(e.anim * 3));
+    line(ctx, x, y - 8, x + sway, y - 15, '#e8f0ff');
+    drawImageAt(SPR.balloon, x + sway - 5, y - 27);
+    drawImageAt(img, x - 8, y - 9);
+  } else {
+    ctx.globalAlpha = 0.25; oval(ctx, x, y, e.type === 'brute' ? 14 : 7, 2, '#28468c'); ctx.globalAlpha = 1;
+    drawImageAt(img, x - Math.floor(img.width / 2), y - img.height + (e.type === 'brute' ? 3 : 1) - (walking && frame ? 1 : 0) - hop);
+    if (e.type === 'brute') for (let i = 0; i < e.maxHp; i++) { rect(ctx, x - 8 + i * 6, y + 4, 4, 4, PAL.K); rect(ctx, x - 7 + i * 6, y + 5, 2, 2, i < e.hp ? PAL.R : PAL.s); }
+  }
+  if (e.carry) {
+    const p = e.carry, fly = e.type === 'flyer';
+    const reach = e.type === 'brute' ? 13 : 7;
+    const sy = fly ? y + 4 : y - (e.type === 'brute' ? 17 : 8);
+    const ey = fly ? p.y - p.h / 2 : p.y + p.h / 2 + 1;
+    for (const s of [-1, 1]) line(ctx, x + s * reach, sy, x + s * R(p.w / 2), ey, PAL.d);
+    drawGift(p);
+    if (Math.floor(e.anim * 6) % 2 === 0) text('!', p.x + p.w / 2 + 3, p.y - 4, '#ff6b6b');
+  }
+}
+function drawFriend() {
+  const f = G.friend;
+  if (!f) return;
+  const img = SPR.snowman[f.side < 0 ? 'r' : 'l'][Math.floor(f.t * 4) % 2];
+  ctx.globalAlpha = 0.25; oval(ctx, f.x, f.y, 10, 2, '#28468c'); ctx.globalAlpha = 1;
+  drawImageAt(img, f.x - 12, f.y - 32);
+  text(f.hit ? tr('ouch') : tr('friend'), f.x, f.y - 43, f.hit ? '#ffb4b4' : '#b9ffcf', { a: 'center' });
+}
+function drawBoss() {
+  const B = G.boss;
+  if (!B) return;
+  const melt = B.hp <= 0 ? Math.min(1, B.melting / 1.2) : 0;
+  const img = B.flash > 0 ? SPR.bossHurt : SPR.boss;
+  const w = R(img.width * (1 + melt * 0.25)), h = Math.max(1, R(img.height * (1 - melt * 0.55)));
+  ctx.globalAlpha = 1 - melt;
+  ctx.drawImage(img, R(B.x - w / 2), R(B.y - h / 2 + melt * 20), w, h);
+  ctx.globalAlpha = 1;
+}
+function drawBonus() {
+  const b = G.bonus;
+  if (!b) return;
+  ctx.globalAlpha = 0.18 + 0.1 * Math.sin(b.t * 7); disc(ctx, b.x, b.y - 6, 17, '#ffe27a'); ctx.globalAlpha = 1;
+  drawImageAt(SPR.goldBalloon, b.x - 5, b.y - 22);
+  line(ctx, b.x, b.y - 10, b.x, b.y - 4, '#fff');
+  drawCentered(giftSprite(11, 9, '#ffd166', '#e4444c'), b.x, b.y);
+  text('?', b.x - 2, b.y - 19, '#fff');
+}
+function drawIcicles() {
+  for (const ic of G.icicles) {
+    ctx.save();
+    ctx.translate(view.ox + R(ic.x), view.oy + R(ic.y));
+    ctx.rotate(Math.atan2(CANNON.y - ic.sy, CANNON.x - ic.sx));
+    ctx.globalAlpha = 0.3; disc(ctx, 0, 0, 6, '#8fe8ff'); ctx.globalAlpha = 1;
+    ctx.drawImage(SPR.icicle, -5, -2);
+    ctx.restore();
+  }
+}
+function drawBalls() {
+  for (const b of G.balls) {
+    for (let k = 3; k >= 1; k--) { ctx.globalAlpha = 0.12 * (4 - k); const n = k === 3 ? 1 : 2; rect(ctx, b.x - b.vx * 0.016 * k - n / 2, b.y - b.vy * 0.016 * k - n / 2, n, n, '#fff'); }
+    ctx.globalAlpha = 1;
+    drawCentered(b.bomb ? SPR.bomb : SPR.ball, b.x, b.y);
+  }
+}
+function drawAim() {
+  if (G.state !== 'playing' || !pointer.seen || G.stun > 0) return;
+  const tx = R(pointer.x), ty = R(Math.min(pointer.y, GROUND - 3)), v = solve(tx, ty);
+  for (let k = 4; k <= 16; k += 2) {
+    const t = v.T * k / 18, x = CANNON.x + v.vx * t, y = CANNON.y + v.vy * t + 0.5 * GRAV * t * t;
+    rect(ctx, x - 1, y - 1, 4, 4, PAL.K);
+    rect(ctx, x, y, 2, 2, PAL.Y);
+  }
+  const arms = [[-6, -1, 4, 3], [3, -1, 4, 3], [-1, -6, 3, 4], [-1, 3, 3, 4]];
+  for (const [dx, dy, w, h] of arms) rect(ctx, tx + dx, ty + dy, w, h, PAL.K);
+  for (const [dx, dy, w, h] of arms) rect(ctx, tx + dx + 1, ty + dy + 1, w - 2, h - 2, PAL.Y);
+}
+function drawCannon() {
+  const x = CANNON.x, y = CANNON.y, a = G.aimAngle, rec = G.recoil * 3;
+  const at = d => [x + Math.cos(a) * (d - rec), y + Math.sin(a) * (d - rec)];
+  for (let d = 0; d <= 15; d++) disc(ctx, ...at(d), 6, PAL.K);
+  for (let d = 0; d <= 15; d++) disc(ctx, ...at(d), 5, d >= 12 ? PAL.C : d === 5 || d === 6 ? PAL.W : PAL.r);
+  for (let d = 0; d <= 11; d++) { const [px, py] = at(d); disc(ctx, px - 1, py - 1, 3, d === 5 || d === 6 ? PAL.W : PAL.R); }
+  disc(ctx, ...at(16), 3, PAL.K);
+  drawCentered(SPR.wheel, x, y + 5);
+  drawImageAt(SPR.parapet, x - 51, H - 18);
+  if (G.stun > 0) {
+    ctx.globalAlpha = 0.55; rect(ctx, x - 15, y - 14, 30, 27, '#9fe8ff'); ctx.globalAlpha = 1;
+    for (const [dx, dy, w, h] of [[-15, -14, 30, 1], [-15, 12, 30, 1], [-15, -14, 1, 27], [14, -14, 1, 27]]) rect(ctx, x + dx, y + dy, w, h, '#e8fcff');
+    line(ctx, x - 10, y - 4, x - 4, y - 10, '#fff'); line(ctx, x - 10, y + 2, x - 1, y - 7, '#fff');
+  }
+  if (G.state === 'menu') return;
+  panel(x + 21, y - 2, 52, 13);
+  for (let i = 0; i < MAX_AMMO; i++) {
+    const ax = x + 27 + i * 8, ay = y + 4;
+    disc(ctx, ax, ay, 3, PAL.K);
+    if (i < G.ammo) drawCentered(SPR.ball, ax, ay);
+    else {
+      disc(ctx, ax, ay, 2, '#46589c');
+      if (i === G.ammo) { const fill = R(5 * G.reload / RELOAD); rect(ctx, ax - 2, ay + 3 - fill, 5, fill, '#8fd0ff'); }
+    }
+  }
+}
+function drawFx() {
+  for (const r of FX.rings) {
+    const k = r.t / 0.35;
+    ctx.globalAlpha = 1 - k;
+    ring(ctx, r.x, r.y, 35 * Math.sqrt(k), '#e6fbff'); ring(ctx, r.x, r.y, Math.max(1, 35 * Math.sqrt(k) - 2), '#8fe0ff');
+  }
+  for (const p of FX.parts) { ctx.globalAlpha = 1 - p.life / p.max; rect(ctx, p.x, p.y, p.size, p.size, p.color); }
+  ctx.globalAlpha = 1;
+  for (const t of FX.texts) { ctx.globalAlpha = clamp((1.4 - t.life) * 2.5, 0, 1); text(t.str, t.x, t.y, t.color, { a: 'center' }); }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- interface ---------- */
+function panel(x, y, w, h) {
+  x = R(x); y = R(y);
+  rect(ctx, x + 2, y, w - 4, h, PAL.K); rect(ctx, x, y + 2, w, h - 4, PAL.K); rect(ctx, x + 1, y + 1, w - 2, h - 2, PAL.K);
+  rect(ctx, x + 2, y + 1, w - 4, h - 2, '#5a74c8'); rect(ctx, x + 1, y + 2, w - 2, h - 4, '#5a74c8');
+  rect(ctx, x + 2, y + 2, w - 4, h - 4, '#18214e');
+}
+function button(x, y, w, h, str, action, primary) {
+  x = R(x); y = R(y);
+  const hover = pointer.sx >= x && pointer.sx < x + w && pointer.sy >= y && pointer.sy < y + h;
+  rect(ctx, x + 1, y, w - 2, h, PAL.K); rect(ctx, x, y + 1, w, h - 2, PAL.K);
+  rect(ctx, x + 1, y + 1, w - 2, h - 2, primary ? (hover ? '#ffd257' : '#ffab2e') : (hover ? '#4a66c0' : '#2d3f86'));
+  rect(ctx, x + 2, y + 1, w - 4, 1, 'rgba(255,255,255,.45)');
+  rect(ctx, x + 2, y + h - 3, w - 4, 2, 'rgba(0,0,0,.25)');
+  if (str) text(str, x + w / 2 + 0.5, y + Math.floor((h - 7) / 2), primary ? '#4a1c00' : '#ffffff', { a: 'center', sh: primary ? null : PAL.K });
+  ui.push({ x, y, w, h, action });
+  return hover;
+}
+function toolButtons(withPause) {
+  let x = view.lw - 3;
+  if (withPause) {
+    x -= 15; button(x, 3, 15, 14, '', togglePause);
+    if (G.state === 'paused') tri(ctx, x + 5, 6, x + 11, 10, x + 5, 13, '#fff');
+    else { rect(ctx, x + 5, 6, 2, 8, '#fff'); rect(ctx, x + 8, 6, 2, 8, '#fff'); }
+    x -= 2;
+  }
+  x -= 15; button(x, 3, 15, 14, '', toggleMute);
+  drawImageAt(muted ? SPR.mutedSpeaker : SPR.speaker, x + 3, 6);
+  x -= 2 + 25; button(x, 3, 25, 14, lang === 'en' ? 'РУС' : 'ENG', toggleLang);
+}
+function drawHud() {
+  panel(3, 3, 89, 24);
+  const m = clockMinutes(), cx = 15, cy = 15;
+  disc(ctx, cx, cy, 8, PAL.K); disc(ctx, cx, cy, 7, '#fff3c8');
+  const ha = (m / 60 % 12) / 12 * TAU - Math.PI / 2, ma = (m % 60) / 60 * TAU - Math.PI / 2;
+  line(ctx, cx, cy, cx + Math.cos(ha) * 3, cy + Math.sin(ha) * 3, '#8a3b12');
+  line(ctx, cx, cy, cx + Math.cos(ma) * 6, cy + Math.sin(ma) * 6, PAL.K);
+  text(clockText(), 27, 8, '#ffe9a8', { s: 2, sh: null });
+  rect(ctx, 3, 29, 89, 5, PAL.K); rect(ctx, 4, 30, 87, 3, '#2d3f86'); rect(ctx, 4, 30, 87 * Math.min(1, G.t / DURATION), 3, '#ffd45e');
+  drawCentered(giftSprite(9, 8, '#e4444c', '#ffd166'), 11, 44);
+  text((PRESENTS - G.lost) + '/' + PRESENTS, 20, 41, PRESENTS - G.lost <= 3 ? '#ff9b9b' : '#ffffff');
+
+  const mid = Math.floor(view.lw / 2);
+  text(String(G.score), mid, 4, '#ffffff', { a: 'center', s: 2 });
+  if (G.combo >= 5) text(tr('streak') + G.combo + '  x' + mult(), mid, 22, '#ffd45e', { a: 'center' });
+  const power = [], live = G.state === 'playing' || G.state === 'paused';
+  if (live && G.triple > 0) power.push(tr('hudTriple') + Math.ceil(G.triple) + tr('sec'));
+  if (live && G.bombs > 0) power.push(tr('hudBombs') + G.bombs);
+  if (live && G.freeze > 0) power.push(tr('hudFreeze') + Math.ceil(G.freeze) + tr('sec'));
+  if (power.length) text(power.join('   '), mid, 31, '#9fe8ff', { a: 'center' });
+  if (G.boss && G.boss.hp > 0) {
+    rect(ctx, mid - 61, 40, 122, 6, PAL.K); rect(ctx, mid - 60, 41, 120, 4, '#2d3f86'); rect(ctx, mid - 60, 41, Math.max(1, 120 * G.boss.hp / G.boss.maxHp), 4, '#6fd8ff');
+    text(tr('boss'), mid, 48, '#cdefff', { a: 'center' });
+  }
+  if (G.state === 'playing' && G.banner && G.banner.t > 0) {
+    const str = tr('banners')[G.banner.i];
+    ctx.globalAlpha = clamp(Math.min(G.banner.t, (2.6 - G.banner.t) * 3), 0, 1);
+    text(str, mid, view.lh * 0.34, '#ffffff', { a: 'center', s: textWidth(str, 2) < view.lw - 10 ? 2 : 1 });
+    ctx.globalAlpha = 1;
+  }
+  const left = DURATION - G.t;
+  if (G.state === 'playing' && left <= 10 && left > 0) {
+    const k = left - Math.floor(left);
+    ctx.globalAlpha = 0.3 + 0.55 * k;
+    text(String(Math.ceil(left)), mid, Math.max(60, view.lh * 0.2), '#ffe9a8', { a: 'center', s: 6 });
+    ctx.globalAlpha = 1;
+  }
+}
+function dim(a) { ctx.fillStyle = 'rgba(8,10,34,' + a + ')'; ctx.fillRect(0, 0, view.lw, view.lh); }
+function countdownText() {
+  const ms = new Date(YEAR, 0, 1) - new Date();
+  if (ms <= 0) return tr('now');
+  const s = Math.floor(ms / 1000);
+  return STR[lang].countdown(Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60);
+}
+function drawMenu(time) {
+  dim(0.4);
+  const mid = Math.floor(view.lw / 2), top = Math.max(19, view.oy + 2);
+  panel(mid - 146, top, 292, 166);
+  if (view.lh > view.lw) text(tr('rotate'), mid, top - 14, '#9fe8ff', { a: 'center' });
+  const title = tr('title');
+  text(title, mid, top + 8, '#ffcf5a', { a: 'center', s: textWidth(title, 2) <= 280 ? 2 : 1, cap: '#fff6d0' });
+  text(tr('tag'), mid, top + 29, '#ffffff', { a: 'center' });
+  text(tr('tag2'), mid, top + 39, '#ffffff', { a: 'center' });
+  tr('help').forEach((line_, i) => text(line_, mid, top + 54 + i * 10, '#aebcf0', { a: 'center' }));
+  text(tr('keys'), mid, top + 107, '#7f8fc8', { a: 'center' });
+  button(mid - 40, top + 120 + (Math.sin(time * 4) > 0 ? 0 : 1), 80, 17, tr('play'), start, true);
+  text(countdownText(), mid, top + 143, '#ffe9a8', { a: 'center' });
+  if (best) text(tr('best') + ': ' + best, mid, top + 153, '#ffffff', { a: 'center' });
+  toolButtons(false);
+}
+function drawPause() {
+  dim(0.55);
+  const mid = Math.floor(view.lw / 2), top = Math.floor(view.lh / 2) - 36;
+  panel(mid - 80, top, 160, 72);
+  text(tr('paused'), mid, top + 9, '#ffe9a8', { a: 'center', s: 2 });
+  button(mid - 45, top + 30, 90, 15, tr('resume'), togglePause, true);
+  button(mid - 45, top + 49, 90, 15, tr('restart'), start);
+}
+function drawEnd() {
+  dim(G.state === 'won' ? 0.2 : 0.5);
+  const won = G.state === 'won', mid = Math.floor(view.lw / 2), top = Math.max(24, Math.floor(view.lh / 2) - 70);
+  panel(mid - 132, top, 264, 122);
+  const title = won ? tr('winTitle') : tr('loseTitle');
+  text(title, mid, top + 9, won ? '#ffcf5a' : '#9fd8ff', { a: 'center', s: textWidth(title, 2) < 254 ? 2 : 1, cap: '#ffffff' });
+  text(won ? (G.saved === PRESENTS ? tr('winAll') : tr('winSome')) : tr('loseText') + clockText(), mid, top + 31, '#ffffff', { a: 'center' });
+  const acc = G.throws ? R(G.goodThrows / G.throws * 100) : 0;
+  text(tr('score') + ': ' + G.score, mid, top + 46, '#ffe9a8', { a: 'center' });
+  text(G.newBest ? tr('record') : tr('best') + ': ' + best, mid, top + 57, G.newBest ? '#7dff9b' : '#aebcf0', { a: 'center' });
+  text(tr('accuracy') + ': ' + acc + '%', mid, top + 68, '#aebcf0', { a: 'center' });
+  if (won) text(tr('saved') + ': ' + G.saved + '/' + PRESENTS, mid, top + 79, '#aebcf0', { a: 'center' });
+  button(mid - 45, top + 96, 90, 17, tr('again'), start, true);
+}
+function draw(time) {
+  ui = [];
+  const sh = G.shake > 0 && G.state !== 'paused' ? Math.min(G.shake, 0.6) * 5 : 0;
+  const sx = R(rnd(-sh, sh)), sy = R(rnd(-sh, sh));
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(skyLayer, 0, 0);
+  drawStars(time);
+  ctx.drawImage(landLayer, sx, sy);
+  ctx.setTransform(1, 0, 0, 1, view.ox + sx, view.oy + sy);
+  drawLights(time);
+  drawBoss();
+  for (const p of G.presents) if (p.state === 'home') drawGift(p);
+  for (const e of G.enemies) drawEnemy(e);
+  drawFriend();
+  for (const p of G.presents) if (p.state === 'returning') drawGift(p);
+  drawBonus();
+  drawIcicles();
+  drawAim();
+  drawCannon();
+  drawBalls();
+  drawFx();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  drawSnow(time);
+  if (G.state === 'menu') drawMenu(time);
+  else {
+    drawHud();
+    if (G.state === 'paused') drawPause();
+    else if (G.shown) drawEnd();
+    toolButtons(G.state === 'playing' || G.state === 'paused');
+  }
+  screenCtx.imageSmoothingEnabled = false;
+  screenCtx.drawImage(lo, 0, 0, view.lw * view.k, view.lh * view.k);
+  const over = ui.some(b => pointer.sx >= b.x && pointer.sx < b.x + b.w && pointer.sy >= b.y && pointer.sy < b.y + b.h);
+  const cursor = over ? 'pointer' : 'crosshair';
+  if (screenCv.style.cursor !== cursor) screenCv.style.cursor = cursor;
+}
+
+/* ---------- controls ---------- */
+function start() {
+  initAudio();
+  G = makeGame('playing');
+  FX = { parts: [], texts: [], rings: [] };
+  ui = [];
+  musicStop(); musicStep = 0; musicStart();
+  SFX.chime();
+}
+function togglePause() {
+  if (G.state === 'playing') { G.state = 'paused'; musicStop(); }
+  else if (G.state === 'paused') { G.state = 'playing'; initAudio(); musicStart(); }
+}
+function toggleMute() {
+  muted = !muted;
+  store.set('snowball-muted', muted ? '1' : '0');
+  if (master) master.gain.value = muted ? 0 : 0.6;
+}
+function toggleLang() {
+  lang = lang === 'en' ? 'ru' : 'en';
+  store.set('snowball-lang', lang);
+  document.title = tr('title');
+  document.documentElement.lang = lang;
+}
+function aim(ev) {
+  const box = screenCv.getBoundingClientRect();
+  const sx = (ev.clientX - box.left) * view.dpr / view.k, sy = (ev.clientY - box.top) * view.dpr / view.k;
+  Object.assign(pointer, { sx, sy, x: sx - view.ox, y: sy - view.oy, seen: true });
+  if (G.state === 'playing' && G.stun <= 0) { const v = solve(pointer.x, Math.min(pointer.y, GROUND - 3)); G.aimAngle = Math.atan2(v.vy, v.vx); }
+}
+screenCv.addEventListener('pointermove', aim);
+screenCv.addEventListener('pointerdown', ev => {
+  ev.preventDefault();
+  if (ev.button > 0) return;
+  aim(ev);
+  const b = ui.find(u => pointer.sx >= u.x && pointer.sx < u.x + u.w && pointer.sy >= u.y && pointer.sy < u.y + u.h);
+  if (b) { initAudio(); ui = []; b.action(); return; }
+  if (G.state === 'playing') { initAudio(); musicStart(); throwAt(pointer.x, pointer.y); }
+});
+screenCv.addEventListener('contextmenu', ev => ev.preventDefault());
+addEventListener('keydown', ev => {
+  if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const k = ev.code;
+  if (k === 'KeyM') toggleMute();
+  else if (k === 'KeyL') toggleLang();
+  else if (k === 'KeyP' || k === 'Escape') togglePause();
+  else if (k === 'KeyR' && G.state !== 'menu') start();
+  else if (k === 'Space') {
+    ev.preventDefault();
+    if (G.state === 'playing') throwAt(pointer.x, pointer.y);
+    else if (G.state === 'menu') start();
+    else if (G.state === 'paused') togglePause();
+  } else if (k === 'Enter') {
+    if (G.state === 'menu' || G.shown) start();
+    else if (G.state === 'paused') togglePause();
+  }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'playing') togglePause(); });
+addEventListener('resize', resize);
+
+resize();
+G = makeGame('menu');
+document.title = tr('title');
+document.documentElement.lang = lang;
+let last = performance.now();
+function frame(now) {
+  const dt = clamp((now - last) / 1000, 0, 0.05);
+  last = now;
+  update(dt);
+  draw(now / 1000);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

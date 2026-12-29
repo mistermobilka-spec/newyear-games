@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New Year Arcade</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #090d28; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; image-rendering: pixelated; outline: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+</style>
+</head>
+<body>
+<canvas id="menu" tabindex="0" aria-label="New Year Arcade: pick one of four games with the arrows and Enter, or keys 1 to 4"></canvas>
+<script>
+'use strict';
+
+/* ---------- the four games: one per agent ---------- */
+const GAMES = [
+  {
+    dir: 'puzzle',
+    title: { en: 'LIGHT UP THE TREE', ru: 'ЗАЖГИ ЁЛКУ' },
+    text: { en: 'ROTATE THE GARLAND UNTIL EVERY BULB SHINES.', ru: 'КРУТИ ГИРЛЯНДУ, ПОКА НЕ ЗАГОРЯТСЯ ВСЕ ЛАМПОЧКИ.' },
+    colors: { y: '#ffd76a', g: '#2f9e5b', r: '#ff4d5a', b: '#4aa8ff', p: '#ff6ad5', c: '#38e1e1', o: '#ffa726', t: '#8a5a2b' },
+    icon: [
+      '.........y.........', '........yyy........', '.........y.........', '........ggg........',
+      '.......ggrgg.......', '......ggggggg......', '........gbg........', '......ggggggg......',
+      '.....gggyggggg.....', '....ggggggggggg....', '......ggpgggg......', '....gggggggcggg....',
+      '...ggogggggggbgg...', '..ggggggggggggggg..', '........ttt........', '........ttt........',
+    ],
+  },
+  {
+    dir: 'runner',
+    title: { en: 'FATHER FROST: BEAT THE CHIMES', ru: 'ДЕД МОРОЗ: УСПЕЙ ДО КУРАНТОВ' },
+    text: { en: 'DROP GIFTS INTO CHIMNEYS: DELIVER 25 BEFORE MIDNIGHT!', ru: 'БРОСАЙ ПОДАРКИ В ТРУБЫ: ДОСТАВЬ 25 ДО ПОЛУНОЧИ!' },
+    colors: { y: '#ffd76a', g: '#2f9e5b', w: '#eef4ff', r: '#c0453c', m: '#7a2e2a' },
+    icon: [
+      '........y.y........', '.........y.........', '......gggyggg......', '......gggyggg......',
+      '......yyyyyyy......', '......gggyggg......', '......gggyggg......', '...................',
+      '.......w...w.......', '...................', '....wwwwwwwwwww....', '.....rrrmrrrmr.....',
+      '.....mmmmmmmmm.....', '.....rmrrrmrrr.....', '.....mmmmmmmmm.....', '.....rrrmrrrmr.....',
+    ],
+  },
+  {
+    dir: 'shooter',
+    title: { en: 'SNOWBALLS TILL MIDNIGHT', ru: 'СНЕЖКИ ДО ПОЛУНОЧИ' },
+    text: { en: 'FROST IMPS STEAL THE GIFTS: GUARD THE TREE!', ru: 'ЛЕДЫШКИ ТАЩАТ ПОДАРКИ: ЗАЩИЩАЙ ЁЛКУ!' },
+    colors: { w: '#eef4ff', b: '#a8713a', r: '#ff4d5a' },
+    icon: [
+      '...............www.', '..............wwwww', '..............wwwww', '...............www.',
+      '..bb.......bb......', '..bbr.....rbb......', '..bb.rrrrr.bb......', '..bb.......bb......',
+      '...bb.....bb.......', '....bbb.bbb........', '.....bbbbb.........', '......bbb..........',
+      '......bbb..........', '......bbb..........', '......bbb..........', '......bbb..........',
+    ],
+  },
+  {
+    dir: 'builder',
+    title: { en: 'SNOW TOWER', ru: 'СНЕЖНАЯ БАШНЯ' },
+    text: { en: 'STACK THE GIFTS BEFORE MIDNIGHT AND KEEP THEM BALANCED!', ru: 'СЛОЖИ ПОДАРКИ ДО ПОЛУНОЧИ И ДЕРЖИ БАЛАНС!' },
+    colors: { y: '#ffd76a', p: '#b78bff', b: '#4aa8ff', r: '#ff4d5a' },
+    icon: [
+      '........y.y........', '.........y.........', '......pppyppp......', '......pppyppp......',
+      '......pppyppp......', '....bbbbybbbb......', '....bbbbybbbb......', '....yyyyyyyyy......',
+      '....bbbbybbbb......', '....bbbbybbbb......', '....rrrrryrrrrr....', '....rrrrryrrrrr....',
+      '....yyyyyyyyyyy....', '....rrrrryrrrrr....', '....rrrrryrrrrr....', '....rrrrryrrrrr....',
+    ],
+  },
+];
+
+const UI = {
+  en: { page: 'New Year Arcade', title: 'NEW YEAR ARCADE', until: 'NEW YEAR IN', happy: 'HAPPY NEW YEAR 2027!', d: 'D', h: 'H', m: 'M', s: 'S', other: 'РУССКИЙ' },
+  ru: { page: 'Новогодние игры', title: 'НОВОГОДНИЕ ИГРЫ', until: 'ДО НОВОГО ГОДА', happy: 'С НОВЫМ 2027 ГОДОМ!', d: 'Д', h: 'Ч', m: 'М', s: 'С', other: 'ENGLISH' },
+};
+
+/* ---------- 5x7 pixel font, Latin and Cyrillic ---------- */
+const FONT = {
+  'A': '.###. #...# #...# ##### #...# #...# #...#', 'B': '####. #...# #...# ####. #...# #...# ####.',
+  'C': '.###. #...# #.... #.... #.... #...# .###.', 'D': '####. #...# #...# #...# #...# #...# ####.',
+  'E': '##### #.... #.... ####. #.... #.... #####', 'F': '##### #.... #.... ####. #.... #.... #....',
+  'G': '.###. #...# #.... #.### #...# #...# .####', 'H': '#...# #...# #...# ##### #...# #...# #...#',
+  'I': '.###. ..#.. ..#.. ..#.. ..#.. ..#.. .###.', 'J': '..### ...#. ...#. ...#. ...#. #..#. .##..',
+  'K': '#...# #..#. #.#.. ##... #.#.. #..#. #...#', 'L': '#.... #.... #.... #.... #.... #.... #####',
+  'M': '#...# ##.## #.#.# #.#.# #...# #...# #...#', 'N': '#...# #...# ##..# #.#.# #..## #...# #...#',
+  'O': '.###. #...# #...# #...# #...# #...# .###.', 'P': '####. #...# #...# ####. #.... #.... #....',
+  'Q': '.###. #...# #...# #...# #.#.# #..#. .##.#', 'R': '####. #...# #...# ####. #.#.. #..#. #...#',
+  'S': '.#### #.... #.... .###. ....# ....# ####.', 'T': '##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..',
+  'U': '#...# #...# #...# #...# #...# #...# .###.', 'V': '#...# #...# #...# #...# #...# .#.#. ..#..',
+  'W': '#...# #...# #...# #.#.# #.#.# #.#.# .#.#.', 'X': '#...# #...# .#.#. ..#.. .#.#. #...# #...#',
+  'Y': '#...# #...# .#.#. ..#.. ..#.. ..#.. ..#..', 'Z': '##### ....# ...#. ..#.. .#... #.... #####',
+  '0': '.###. #...# #..## #.#.# ##..# #...# .###.', '1': '..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.',
+  '2': '.###. #...# ....# ...#. ..#.. .#... #####', '3': '##### ...#. ..#.. ...#. ....# #...# .###.',
+  '4': '...#. ..##. .#.#. #..#. ##### ...#. ...#.', '5': '##### #.... ####. ....# ....# #...# .###.',
+  '6': '..##. .#... #.... ####. #...# #...# .###.', '7': '##### ....# ...#. ..#.. .#... .#... .#...',
+  '8': '.###. #...# #...# .###. #...# #...# .###.', '9': '.###. #...# #...# .#### ....# ...#. .##..',
+  '!': '..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#..', '.': '..... ..... ..... ..... ..... .##.. .##..',
+  ',': '..... ..... ..... ..... .##.. ..#.. .#...', ':': '..... .##.. .##.. ..... .##.. .##.. .....',
+  '/': '..... ....# ...#. ..#.. .#... #.... .....', '-': '..... ..... ..... .###. ..... ..... .....',
+  '?': '.###. #...# ....# ...#. ..#.. ..... ..#..',
+  'Б': '##### #.... #.... ####. #...# #...# ####.', 'Г': '##### #.... #.... #.... #.... #.... #....',
+  'Д': '..##. .#.#. .#.#. .#.#. .#.#. ##### #...#', 'Ё': '.#.#. ##### #.... ####. #.... #.... #####',
+  'Ж': '#.#.# #.#.# .###. ..#.. .###. #.#.# #.#.#', 'З': '.###. #...# ....# ..##. ....# #...# .###.',
+  'И': '#...# #...# #..## #.#.# ##..# #...# #...#', 'Й': '.#.#. ..#.. #...# #..## #.#.# ##..# #...#',
+  'Л': '..### .#..# .#..# .#..# .#..# .#..# #...#', 'П': '##### #...# #...# #...# #...# #...# #...#',
+  'У': '#...# #...# #...# .#### ....# #...# .###.', 'Ф': '..#.. .###. #.#.# #.#.# #.#.# .###. ..#..',
+  'Ц': '#..#. #..#. #..#. #..#. #..#. ##### ....#', 'Ч': '#...# #...# #...# .#### ....# ....# ....#',
+  'Ш': '#.#.# #.#.# #.#.# #.#.# #.#.# #.#.# #####', 'Щ': '#.#.# #.#.# #.#.# #.#.# #.#.# ##### ....#',
+  'Ъ': '##... .#... .#... .###. .#..# .#..# .###.', 'Ы': '#...# #...# #...# ##..# #.#.# #.#.# ##..#',
+  'Ь': '#.... #.... #.... ####. #...# #...# ####.', 'Э': '.###. #...# ....# ..### ....# #...# .###.',
+  'Ю': '#..#. #.#.# #.#.# ###.# #.#.# #.#.# #..#.', 'Я': '.#### #...# #...# .#### ..#.# .#..# #...#',
+};
+const ALIAS = { 'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X' };
+
+/* ---------- helpers ---------- */
+const rnd = n => Math.floor(Math.random() * n);
+const inside = (p, x, y, w, h) => p.x >= x && p.x < x + w && p.y >= y && p.y < y + h;
+const makeCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* works without saving */ } },
+};
+
+const canvas = document.getElementById('menu');
+const ctx = canvas.getContext('2d');
+let lang = store.get('arcade-lang') === 'ru' ? 'ru' : 'en';
+let W = 320, H = 200, wide = true, backdrop, twinkles = [], flakes = [];
+let buttons = [], cards = [], pointer = { x: -1, y: -1 }, selected = 0, lastFrame = performance.now();
+
+/* ---------- drawing ---------- */
+const cache = new Map();
+function art(key, rows, colors) {
+  let img = cache.get(key);
+  if (!img) {
+    img = makeCanvas(rows[0].length, rows.length);
+    const g = img.getContext('2d');
+    rows.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (colors[ch]) { g.fillStyle = colors[ch]; g.fillRect(x, y, 1, 1); }
+    }));
+    cache.set(key, img);
+  }
+  return img;
+}
+
+const glyph = (ch, color) => art(`g${ch}${color}`, (FONT[ALIAS[ch] || ch] || FONT['?']).split(' '), { '#': color });
+const textWidth = (s, k = 1) => (s.length * 6 - 1) * k;
+
+function text(str, x, y, color, k = 1, align = 'left', shadow = '#05081a') {
+  const s = String(str).toUpperCase();
+  if (align === 'center') x -= textWidth(s, k) >> 1;
+  [...s].forEach((ch, i) => {
+    if (ch === ' ') return;
+    const px = x + i * 6 * k;
+    if (shadow) ctx.drawImage(glyph(ch, shadow), px + k, y + k, 5 * k, 7 * k);
+    ctx.drawImage(glyph(ch, color), px, y, 5 * k, 7 * k);
+  });
+}
+
+function wrap(str, width) {
+  return str.split(' ').reduce((lines, word) => {
+    const last = lines[lines.length - 1], joined = last ? `${last} ${word}` : word;
+    if (textWidth(joined) <= width || !last) lines[lines.length - 1] = joined;
+    else lines.push(word);
+    return lines;
+  }, ['']);
+}
+
+function box(x, y, w, h, fill, edge) {
+  ctx.fillStyle = edge; ctx.fillRect(x + 1, y, w - 2, h); ctx.fillRect(x, y + 1, w, h - 2);
+  ctx.fillStyle = fill; ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+}
+
+function card(i, x, y, w, h, now) {
+  const game = GAMES[i], hot = i === selected;
+  box(x, y, w, h, hot ? '#2a3774' : '#17224d', hot ? '#ffd76a' : '#4a5aa8');
+  const hop = hot && Math.floor(now / 250) % 2 ? 1 : 0;
+  ctx.drawImage(art(`icon${i}`, game.icon, game.colors), x + 5, y + 6 - hop);
+  text(i + 1, x + 14, y + 27, hot ? '#ffd76a' : '#6f80c8', 1, 'center');
+  let top = y + 5;
+  for (const line of wrap(game.title[lang], w - 34)) { text(line, x + 30, top, '#ffe9a8'); top += 9; }
+  top += 2;
+  for (const line of wrap(game.text[lang], w - 34)) { text(line, x + 30, top, '#c9d4ff'); top += 9; }
+  cards.push({ x, y, w, h });
+  buttons.push({ x, y, w, h, action: () => play(i) });
+}
+
+function countdown() {
+  const s = Math.floor((new Date(2027, 0, 1) - Date.now()) / 1000), t = UI[lang];
+  return s <= 0 ? t.happy : `${t.until} ${Math.floor(s / 86400)}${t.d} ${Math.floor(s / 3600) % 24}${t.h} ${Math.floor(s / 60) % 60}${t.m} ${s % 60}${t.s}`;
+}
+
+function scene(now) {
+  const t = UI[lang], cx = W >> 1;
+  const cw = wide ? 150 : Math.min(172, W - 8), ch = wide ? 62 : 52, gap = wide ? 6 : 5;
+  const columns = wide ? 2 : 1, rows = 4 / columns;
+  const height = 34 + rows * ch + (rows - 1) * gap + 20;
+  let y = Math.max(2, (H - height) >> 1);
+  text(t.title, cx, y, '#ffe9a8', 2, 'center');
+  text(countdown(), cx, y + 21, '#9fb0e8', 1, 'center');
+  y += 34;
+  const left = (W - (columns * cw + (columns - 1) * 8)) >> 1;
+  GAMES.forEach((_, i) => card(i, left + (i % columns) * (cw + 8), y + Math.floor(i / columns) * (ch + gap), cw, ch, now));
+  y += rows * ch + (rows - 1) * gap + 7;
+  const hot = inside(pointer, cx - 32, y, 64, 13);
+  box(cx - 32, y, 64, 13, hot ? '#3c4c9a' : '#263266', '#6f80c8');
+  text(t.other, cx, y + 3, '#eef4ff', 1, 'center', '#10183c');
+  buttons.push({ x: cx - 32, y, w: 64, h: 13, action: toggleLang });
+}
+
+/* ---------- sky and snow ---------- */
+function paintBackdrop() {
+  backdrop = makeCanvas(W, H);
+  const g = backdrop.getContext('2d');
+  const bands = ['#090d28', '#0c1232', '#10173d', '#141d48', '#192454', '#1f2c60'], bh = Math.ceil(H / bands.length);
+  bands.forEach((color, i) => {
+    g.fillStyle = color;
+    g.fillRect(0, i * bh, W, bh);
+    if (i) for (let x = 0; x < W; x += 2) { g.fillRect(x, i * bh - 1, 1, 1); g.fillRect(x + 1, i * bh - 3, 1, 1); }
+  });
+  for (let y = -8; y <= 8; y++) for (let x = -8; x <= 8; x++) { // moon
+    if (x * x + y * y > 64) continue;
+    g.fillStyle = (x - 2) ** 2 + (y + 1) ** 2 < 6 || (x + 3) ** 2 + (y - 3) ** 2 < 4 ? '#d8d2a6' : '#f6f1cf';
+    g.fillRect(16 + x, 16 + y, 1, 1);
+  }
+  for (let x = 6; x < W; x += 15 + (x * 7) % 11) { // distant pines
+    const h = 10 + (x * 13) % 11;
+    g.fillStyle = '#0a1c2e';
+    for (let i = 0; i < h; i++) {
+      const half = Math.floor((i % 5 + i / 2) / 1.6);
+      g.fillRect(x - half, H - 5 - h + i, half * 2 + 1, 1);
+    }
+  }
+  for (let x = 0; x < W; x++) { // snow drift
+    const h = Math.round(6 + 2 * Math.sin(x / 19) + Math.sin(x / 6));
+    g.fillStyle = '#c3d2f7'; g.fillRect(x, H - h, 1, h);
+    g.fillStyle = '#ffffff'; g.fillRect(x, H - h, 1, 1);
+  }
+  twinkles = Array.from({ length: 55 }, () => ({ x: rnd(W), y: rnd(Math.floor(H * .8)), p: Math.random() * 4 }));
+  flakes = Array.from({ length: 80 }, () => ({ x: rnd(W), y: rnd(H), v: 5 + Math.random() * 13, p: Math.random() * 6.28, size: Math.random() < .2 ? 2 : 1 }));
+}
+
+function frame(now) {
+  const dt = Math.max(0, Math.min((now - lastFrame) / 1000, .05));
+  lastFrame = now;
+  ctx.drawImage(backdrop, 0, 0);
+  for (const s of twinkles) {
+    ctx.fillStyle = Math.floor(now / 700 + s.p) % 4 ? '#8ea2e8' : '#ffffff';
+    ctx.fillRect(s.x, s.y, 1, 1);
+  }
+  ctx.fillStyle = 'rgba(235,242,255,.7)';
+  for (const f of flakes) {
+    f.y += f.v * dt;
+    f.p += dt;
+    if (f.y > H) { f.y = -2; f.x = rnd(W); }
+    ctx.fillRect(Math.round(f.x + Math.sin(f.p) * 4), Math.floor(f.y), f.size, f.size);
+  }
+  buttons = [];
+  cards = [];
+  scene(now);
+  canvas.style.cursor = buttons.some(b => inside(pointer, b.x, b.y, b.w, b.h)) ? 'pointer' : 'default';
+  requestAnimationFrame(frame);
+}
+
+/* ---------- actions, layout, input ---------- */
+function play(i) { location.href = `${GAMES[i].dir}/index.html`; }
+
+function toggleLang() {
+  lang = lang === 'en' ? 'ru' : 'en';
+  store.set('arcade-lang', lang);
+  store.set('litree-lang', lang); // the games follow the language picked here
+  for (const key of ['ff-lang', 'snowball-lang', 'snowTower.lang']) { // these three games store the bare string
+    try { localStorage.setItem(key, lang); } catch { /* works without saving */ }
+  }
+  applyLang();
+}
+
+function applyLang() { document.documentElement.lang = lang; document.title = UI[lang].page; }
+
+function layout() {
+  const dpr = window.devicePixelRatio || 1, dw = innerWidth * dpr, dh = innerHeight * dpr;
+  const fitWide = Math.min(dw / 318, dh / 204), fitTall = Math.min(dw / 184, dh / 290);
+  wide = fitWide >= fitTall;
+  let scale = Math.max(fitWide, fitTall);
+  if (scale >= 1) scale = Math.floor(scale); // whole pixels only, so the art stays crisp
+  W = Math.floor(dw / scale);
+  H = Math.floor(dh / scale);
+  canvas.width = W;
+  canvas.height = H;
+  canvas.style.width = `${W * scale / dpr}px`;
+  canvas.style.height = `${H * scale / dpr}px`;
+  ctx.imageSmoothingEnabled = false;
+  paintBackdrop();
+}
+
+function pointerAt(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: Math.floor((e.clientX - r.left) * W / r.width), y: Math.floor((e.clientY - r.top) * H / r.height) };
+}
+
+canvas.addEventListener('click', e => {
+  const p = pointerAt(e), hit = buttons.find(b => inside(p, b.x, b.y, b.w, b.h));
+  if (hit) hit.action();
+});
+canvas.addEventListener('pointermove', e => {
+  pointer = pointerAt(e);
+  const i = cards.findIndex(c => inside(pointer, c.x, c.y, c.w, c.h));
+  if (i >= 0) selected = i;
+});
+canvas.addEventListener('pointerleave', () => pointer = { x: -1, y: -1 });
+
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const step = wide ? { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2 } : { ArrowUp: -1, ArrowDown: 1 };
+  if (step[e.key]) { e.preventDefault(); selected = (selected + step[e.key] + 4) % 4; }
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(selected); }
+  const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+  if (n >= 0) play(n);
+  if (e.code === 'KeyL') toggleLang();
+});
+
+addEventListener('resize', layout);
+
+applyLang();
+layout();
+canvas.focus();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
